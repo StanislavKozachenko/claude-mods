@@ -42,6 +42,16 @@ async function checkFile($: EngineInterface, path: string | undefined, policy: P
   return resolved ? { ...resolved, subject: `${path} → ${real}` } : undefined
 }
 
+// A hook that fails (throws, answers a wrong shape, outlasts its budget) is
+// skipped and the call goes on unchecked, unless its registration's `.catch`
+// answers in its place. A call that was already passed on stands; one guard
+// had not judged yet is refused.
+const FAILED =
+  'guard could not check this call, so it was not run: its own hook failed. Ask the user to run it, or to pause guard with /guard off.'
+
+const refuse = <R>(_$: unknown, e: unknown, next: { readonly called: boolean; (e: never): R }) =>
+  next.called ? next(e as never) : { deny: FAILED }
+
 export const register: Register = (on, options) => {
   const { policy, problems } = buildPolicy(options)
 
@@ -61,35 +71,35 @@ export const register: Register = (on, options) => {
     const verdict = checkCommand(e.command, policy)
 
     return verdict ? deny($, e.tool, verdict) : next(e)
-  })
+  }).catch(refuse)
 
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
     if (await read($, isPaused)) return next(e)
     const verdict = await checkFile($, e.file_path, policy)
 
     return verdict ? deny($, e.tool, verdict) : next(e)
-  })
+  }).catch(refuse)
 
   on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
     if (await read($, isPaused)) return next(e)
     const verdict = await checkFile($, e.file_path, policy)
 
     return verdict ? deny($, e.tool, verdict) : next(e)
-  })
+  }).catch(refuse)
 
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
     if (await read($, isPaused)) return next(e)
     const verdict = await checkFile($, e.file_path, policy)
 
     return verdict ? deny($, e.tool, verdict) : next(e)
-  })
+  }).catch(refuse)
 
   on('tool.call', { tool: 'NotebookEdit' }, async ($, e, next) => {
     if (await read($, isPaused)) return next(e)
     const verdict = await checkFile($, e.notebook_path, policy)
 
     return verdict ? deny($, e.tool, verdict) : next(e)
-  })
+  }).catch(refuse)
 
   // Tools only some builds have, so matched by name rather than by this
   // build's tool types: Grep (others search through Bash), and PowerShell
@@ -108,7 +118,7 @@ export const register: Register = (on, options) => {
           : undefined
 
     return verdict ? deny($, tool, verdict) : next(e)
-  })
+  }).catch(refuse)
 
   on('command.run', { command: 'guard' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()

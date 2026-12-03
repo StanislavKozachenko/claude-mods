@@ -67,4 +67,6 @@ Set them in `/config` or under `pluginConfigs.guard.options` in settings:
 
 ## Limits
 
+If guard itself fails on a call (its hook throws or runs out of time), the call is refused rather than run unchecked; `/guard off` pauses guard if that ever gets in the way.
+
 guard is a safety net against accidents, not a sandbox. The command check is a heuristic, not a full shell: aliases, functions, variables built up and expanded (`c=rm; $c -rf ~`), scripts the model writes and then runs, interpreters (`python -c`, `node -e`), PowerShell script blocks and `Start-Process` are not inspected. Use Claude Code's sandbox and permission modes for containment.
