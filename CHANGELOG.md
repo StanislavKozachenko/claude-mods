@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [guard 0.3.1] - 2026-12-03
+
+### Fixed
+
+- check commands after shell keywords and read pipe-to-shell from the parsed line (#102)
+- refuse a call guard could not check (#100)
+
+---
+
 ## [tint 0.1.0] - 2026-11-25
 
 ### Added
