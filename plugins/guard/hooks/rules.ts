@@ -181,6 +181,12 @@ const PREFIXES: Record<string, ReadonlySet<string>> = {
 /** Shells whose `-c` string, or heredoc, is a command line of its own. */
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash'])
 
+/** Reserved words a command may follow: `then rm -rf ~`, `do git push -f`, `{ git reset --hard`, `! rm -rf /`. */
+const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{'])
+
+/** Programs that print what they download. */
+const DOWNLOADERS = new Set(['curl', 'wget'])
+
 /** How deep `bash -c "sh -c '…'"` is followed. */
 const MAX_DEPTH = 4
 
@@ -213,6 +219,17 @@ export function splitCommand(command: string): string[][] {
 /** One simple command of a Bash line: its words, quotes removed, and the bodies of the heredocs it reads. */
 export type Segment = { words: string[]; heredocs: string[] }
 
+/** The command whose output a command reads: the one before its `|`. */
+const FEEDS = new WeakMap<Segment, Segment>()
+
+/** The commands a command's input came through, nearest first: `a | b | c` gives `[b, a]` for `c`. */
+export function pipedFrom(segment: Segment): Segment[] {
+  const sources: Segment[] = []
+  for (let source = FEEDS.get(segment); source !== undefined; source = FEEDS.get(source)) sources.push(source)
+
+  return sources
+}
+
 /**
  * Splits a Bash command line into simple commands and their words, the way
  * Bash quotes: separators (`;`, `&&`, `||`, `|`, `&`, newlines, parentheses)
@@ -234,6 +251,9 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
   let word = ''
   let hasWord = false
   let depth = 0
+  // The command a `|` just ended, until the command that reads it is complete
+  let source: Segment | undefined
+  let ended: Segment | undefined
 
   const endWord = () => {
     if (hasWord) current.words.push(word)
@@ -242,7 +262,13 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
   }
   const endSegment = () => {
     endWord()
-    if (current.words.length > 0) segments.push(current)
+    ended = undefined
+    if (current.words.length > 0) {
+      segments.push(current)
+      if (source) FEEDS.set(current, source)
+      source = undefined
+      ended = current
+    }
     current = { words: [], heredocs: [] }
   }
   // `$(…)` from just after its `(`: resolves to the index of its `)`
@@ -353,8 +379,15 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
       endSegment()
       if (isSubstitution && depth === 0) return { segments, end: i }
       depth = Math.max(0, depth - 1)
-    } else if (c === ';' || c === '|' || c === '&') {
+    } else if (c === '|' && src[i + 1] !== '|') {
+      // `a | b` and `a |& b`: b reads a
       endSegment()
+      source = ended ?? source
+    } else if (c === ';' || c === '|' || c === '&') {
+      if (c === '|') i++
+      endSegment()
+      // `a |& b` keeps the pipe; any other separator ends it
+      if (!(c === '&' && src[i - 1] === '|')) source = undefined
     } else {
       word += c
       hasWord = true
@@ -365,7 +398,11 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
   return { segments, end: i }
 }
 
-/** Drops wrappers (`sudo -u x`, `env A=1`, `VAR=1`, `nohup`, `timeout 5`) to reach the program and its arguments. */
+/**
+ * Drops wrappers (`sudo -u x`, `env A=1`, `VAR=1`, `nohup`, `timeout 5`) and
+ * the reserved words a command follows (`then`, `do`, `else`, `{`, `!`) to
+ * reach the program and its arguments.
+ */
 export function stripPrefixes(words: string[]): string[] {
   const rest = [...words]
 
@@ -375,7 +412,7 @@ export function stripPrefixes(words: string[]): string[] {
     const name = basename(first)
     const valued = Object.hasOwn(PREFIXES, name) ? PREFIXES[name] : undefined
 
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first)) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first) || KEYWORDS.has(first)) {
       rest.shift()
     } else if (name === 'env') {
       rest.shift()
@@ -521,16 +558,27 @@ export function checkDestructive(words: string[], rmMode: RmMode): Verdict | und
   return undefined
 }
 
-function checkWhole(command: string): Verdict | undefined {
-  const piped = command.match(/\b(curl|wget)\b[^\n;&|]*\|\s*(sudo\s+)?(env\s+(\S+=\S*\s+)*)?(ba|z|da|k|fi)?sh\b/)
-  if (piped) {
-    return {
-      rule: 'pipe-to-shell',
-      subject: piped[0],
-      reason: 'it runs a downloaded script without review',
-      hint: 'Download the script to a file, show it to the user, and run it only after they agree.',
-    }
+/**
+ * A shell that reads its script from a pipe a download feeds: `curl … | sh`,
+ * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`. A shell
+ * given its script (`sh -c '…'`) does not run what it reads.
+ */
+function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefined {
+  const name = basename(words[0] ?? '')
+  if ((!SHELLS.has(name) && name !== 'fish') || innerScript(words) !== undefined) return undefined
+
+  const download = pipedFrom(segment).find(source => DOWNLOADERS.has(basename(stripPrefixes(source.words)[0] ?? '')))
+  if (download === undefined) return undefined
+
+  return {
+    rule: 'pipe-to-shell',
+    subject: `${download.words.join(' ')} | ${words.join(' ')}`,
+    reason: 'it runs a downloaded script without review',
+    hint: 'Download the script to a file, show it to the user, and run it only after they agree.',
   }
+}
+
+function checkWhole(command: string): Verdict | undefined {
   if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/.test(command)) {
     return { rule: 'fork-bomb', subject: ':(){ :|:& };:', reason: 'it is a fork bomb', hint: 'Do not run it.' }
   }
@@ -586,7 +634,7 @@ export function checkCommand(command: string, policy: Policy, depth = 0): Verdic
     const words = stripPrefixes(segment.words)
     if (words.length === 0) continue
     const verdict =
-      (policy.destructive ? checkDestructive(words, policy.rmMode) : undefined) ??
+      (policy.destructive ? (checkDestructive(words, policy.rmMode) ?? checkPipeToShell(segment, words)) : undefined) ??
       (policy.secrets || policy.protect.length > 0 ? checkSecretMentions(words, policy) : undefined)
     if (verdict) return verdict
 
