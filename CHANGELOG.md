@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [redact 0.3.1] - 2026-12-03
+
+### Fixed
+
+- hide a URL password without a user name and withhold a row redact could not check (#104)
+
+---
+
 ## [guard 0.3.1] - 2026-12-03
 
 ### Fixed
