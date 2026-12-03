@@ -87,3 +87,32 @@ test('PowerShell calls get the same rules, in PowerShell syntax', async ($, on) 
   const { text } = await $.command.run(guard(''))
   expect(text).toContain('PowerShell · rm-rf · Remove-Item -Recurse -Force $env:USERPROFILE')
 })
+
+// The state read beneath the mod rejects, so every guard hook fails before it
+// judged the call: the call must not reach the engine.
+test('a call guard could not check is refused, not run', async ($, on) => {
+  let ran = 0
+  on('tool.call', () => {
+    ran++
+    return RAN
+  })
+  on('state.get', () => ({ deny: 'state is gone' }) as never)
+
+  const call = (args: object) => $.tool.call(args as never)
+  for (const args of [
+    { tool: 'Bash', command: 'ls' },
+    { tool: 'Read', file_path: '/repo/README.md' },
+    { tool: 'Edit', file_path: '/repo/README.md', old_string: 'a', new_string: 'b' },
+    { tool: 'Write', file_path: '/repo/README.md', content: '' },
+    { tool: 'NotebookEdit', notebook_path: '/repo/a.ipynb', new_source: '' },
+    { tool: 'Grep', pattern: 'KEY', path: '/repo/src' },
+    { tool: 'PowerShell', command: 'Get-ChildItem' },
+  ]) {
+    expect((await call(args)).deny).toContain('guard could not check this call')
+  }
+  expect(ran).toBe(0)
+
+  // A tool guard has no rule for never waits on what failed
+  expect((await call({ tool: 'Glob', pattern: '*.ts' })).deny).toBeUndefined()
+  expect(ran).toBe(1)
+})
