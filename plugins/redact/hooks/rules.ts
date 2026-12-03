@@ -38,7 +38,8 @@ export const FORMAT_RULES: Rule[] = [
   { kind: 'npm-token', pattern: /\bnpm_[A-Za-z0-9]{36}\b/g },
   { kind: 'pypi-token', pattern: /\bpypi-[A-Za-z0-9_-]{50,}/g },
   { kind: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
-  { kind: 'url-password', pattern: /(?<pre>\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)(?<secret>[^\s@/]+)(?<post>@)/gi },
+  // `postgres://app:pw@db`, and with no user name, as Redis writes it: `redis://:pw@cache:6379`
+  { kind: 'url-password', pattern: /(?<pre>\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)(?<secret>[^\s@/]+)(?<post>@)/gi },
   { kind: 'auth-header', pattern: /(?<pre>\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+)(?<secret>[A-Za-z0-9._~+/=-]{12,})/gi },
   { kind: 'huggingface-token', pattern: /\bhf_[A-Za-z0-9]{30,}\b/g },
   { kind: 'digitalocean-token', pattern: /\bdo[opr]_v1_[a-f0-9]{64}\b/g },
@@ -188,6 +189,21 @@ export function addHits(into: Hits, from: Hits): Hits {
 export const countHits = (hits: Hits) => Object.values(hits).reduce((sum, n) => sum + n, 0)
 
 type Block = { type: string; [field: string]: unknown }
+
+/** What stands in for text redact could not check. */
+export const UNCHECKED = `${placeholder('unchecked')} redact failed on this text and withheld it. Ask the user to look at it, or to pause redact with /redact off.`
+
+/**
+ * The same blocks with every text redactBlocks would have read withheld: for
+ * a row redact failed on, which must not go on as it came.
+ */
+export function withholdBlocks(content: readonly Block[]): Block[] {
+  return content.map(block => {
+    if (block.type === 'text' && typeof block.text === 'string') return { ...block, text: UNCHECKED }
+    if (block.type === 'tool_result') return { ...block, content: UNCHECKED }
+    return block
+  })
+}
 
 /**
  * Rewrites the blocks a row may change: text blocks, and a tool_result's

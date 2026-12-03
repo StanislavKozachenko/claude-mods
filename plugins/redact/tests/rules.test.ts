@@ -21,6 +21,8 @@ describe('known formats', () => {
       [`npm_${'a1B2'.repeat(9)}`, '[redacted:npm-token]'],
       ['eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLXZhbHVl', '[redacted:jwt]'],
       ['postgres://app:SuperSecretPw9@db:5432/app', 'postgres://app:[redacted:url-password]@db:5432/app'],
+      ['REDIS_URL=redis://:SuperSecretPw9@cache:6379/0', 'REDIS_URL=redis://:[redacted:url-password]@cache:6379/0'],
+      ['rediss://:SuperSecretPw9@cache.example.com:6380', 'rediss://:[redacted:url-password]@cache.example.com:6380'],
       ['Authorization: Bearer abcDEF123456789xyz', 'Authorization: Bearer [redacted:auth-header]'],
     ]
     for (const [input, output] of cases) expect(clean(input)).toBe(output)
@@ -55,6 +57,8 @@ describe('known formats', () => {
       'AccountKey=<your-key>',
       'https://example.com/?sig=short',
       'time 12:34:56, port 8080:80',
+      'open http://localhost:3000/@scope/pkg or https://example.com:8443/a@b',
+      'file:///C:/Users/me/a@b.txt and ssh://git@example.com:22/org/app.git',
       'issue 123456789:fixed in v2',
     ]) {
       expect(clean(text)).toBe(text)

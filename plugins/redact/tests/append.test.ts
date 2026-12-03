@@ -2,6 +2,8 @@ import type { CommandRunInput, On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+import { UNCHECKED } from '../hooks/rules'
+
 const SECRET = 'ghp_FAKEfake0123456789abcdefghijABCDEFGHIJ'
 
 // The kit has no store beneath session.append, so the test's own hook stands
@@ -63,4 +65,26 @@ test('/redact counts what was hidden; /redact off pauses it for the person only'
   await $.command.run(command('on'))
   await append($, 'tool-result', [{ type: 'text', text: SECRET }])
   expect(stored.at(-1)?.content).toEqual([{ type: 'text', text: '[redacted:github-token]' }])
+})
+
+// The state read beneath the mod is refused, so its hook fails before it has
+// read the row: the text must not reach the bottom as it came.
+test('a row redact could not check goes on with its text withheld', async ($, on) => {
+  const stored = engine(on)
+  on('state.get', () => ({ deny: 'state is gone' }) as never)
+
+  await append($, 'tool-result', [
+    { type: 'tool_result', tool_use_id: 't1', content: `GITHUB_TOKEN=${SECRET}` },
+    { type: 'text', text: SECRET },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: '' } },
+  ])
+  const content = stored.at(-1)?.content as { type: string; content?: string; text?: string; tool_use_id?: string }[]
+  expect(JSON.stringify(content)).not.toContain(SECRET)
+  expect(content[0]).toEqual({ type: 'tool_result', tool_use_id: 't1', content: UNCHECKED })
+  expect(content[1]).toEqual({ type: 'text', text: UNCHECKED })
+  expect(content[2]?.type).toBe('image')
+
+  // A door redact does not read never waits on what failed
+  await append($, 'prompt', [{ type: 'text', text: 'hello' }])
+  expect(stored.at(-1)?.content).toEqual([{ type: 'text', text: 'hello' }])
 })
