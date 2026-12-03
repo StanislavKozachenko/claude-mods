@@ -18,7 +18,7 @@ That block is what the model answered in a live run after `cat creds.txt` on a f
 
 ## What it hides
 
-**Known formats**, wherever they appear: private key blocks, AWS access and secret keys, GitHub and GitLab tokens, Anthropic, OpenAI, Slack, Stripe, Google, npm, PyPI, Hugging Face, DigitalOcean and SendGrid keys, Azure Storage account keys and SAS signatures (`sig=` in a URL), Telegram bot tokens, JWTs, the password in a connection string, and `Authorization: Bearer|Basic|Token` values.
+**Known formats**, wherever they appear: private key blocks, AWS access and secret keys, GitHub and GitLab tokens, Anthropic, OpenAI, Slack, Stripe, Google, npm, PyPI, Hugging Face, DigitalOcean and SendGrid keys, Azure Storage account keys and SAS signatures (`sig=` in a URL), Telegram bot tokens, JWTs, the password in a connection string (with or without a user name: `redis://:…@cache`), and `Authorization: Bearer|Basic|Token` values.
 
 Formats are added where a token has a shape of its own. Some services' secrets do not (Twilio's auth token is 32 hex characters, like any hash): those are caught only under a secret-looking name, by the rule below.
 
@@ -40,6 +40,8 @@ The model and the API never receive the value. Two things keep it, as Claude Cod
 - **the local transcript file**: next to each tool result Claude Code keeps that record (`toolUseResult`) as the tool made it
 
 So redact protects what leaves your machine and what the model can repeat, not the transcript on disk.
+
+If redact itself fails on a row (its hook throws or runs out of time), the row's text is withheld as `[redacted:unchecked]` with a note rather than sent as it came; `/redact off` lets it through.
 
 ## `/redact`
 

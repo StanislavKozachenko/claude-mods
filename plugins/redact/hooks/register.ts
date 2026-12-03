@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { addHits, buildRules, countHits, redactBlocks } from './rules'
+import { addHits, buildRules, countHits, redactBlocks, withholdBlocks } from './rules'
 
 const hits = atom({ plugin: 'redact', key: 'hits' } as const, {})
 const isPaused = atom({ plugin: 'redact', key: 'isPaused' } as const, false)
@@ -46,6 +46,14 @@ export const register: Register = (on, options) => {
     await showStatus($)
 
     return next({ ...e, message: { ...e.message, content: redacted.content } })
+  }).catch(async ($, e, next) => {
+    // A hook that fails (throws, outlasts its budget) is skipped and the row
+    // goes on as it came. A row already passed on stands; one that was not
+    // checked goes on with its text withheld.
+    if (next.called || !doors.has(e.door)) return next(e)
+    if (await read($, isPaused).catch(() => false)) return next(e)
+
+    return next({ ...e, message: { ...e.message, content: withholdBlocks(e.message.content) } })
   })
 
   on('command.run', { command: 'redact' }, async ($, e) => {
