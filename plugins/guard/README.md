@@ -2,7 +2,7 @@
 
 Blocks destructive shell commands and access to secret files before they run.
 
-Settings `permissions.deny` rules match command prefixes, so `cd app && rm -rf ~`, `rm -fr /`, `rm -r -f /` or `git push origin main -f` get past them. guard sees every tool call inside Claude Code, splits compound commands the way Bash quotes them, looks inside what a shell is handed to run (`bash -c "…"`, `eval`, `$(…)`, a heredoc to `sh`), normalizes flags and wrappers (`sudo`, `env`, `VAR=1`, `timeout`), and resolves symlinks before it lets a file through. Quoted text and heredoc data are not commands: a commit message that mentions `rm -rf ~` passes.
+Settings `permissions.deny` rules match command prefixes, so `cd app && rm -rf ~`, `rm -fr /`, `rm -r -f /` or `git push origin main -f` get past them. guard sees every tool call inside Claude Code, splits compound commands the way Bash quotes them, looks inside what a shell is handed to run (`bash -c "…"`, `eval`, `$(…)`, a heredoc to `sh`), normalizes flags and wrappers (`sudo`, `env`, `VAR=1`, `timeout`), reads past the reserved words a command follows (`then`, `do`, `else`, `{`, `!`), and resolves symlinks before it lets a file through. Quoted text and heredoc data are not commands: a commit message that mentions `rm -rf ~` or `curl … | sh` passes.
 
 ```text
 /plugin install guard@claude-mods
@@ -20,7 +20,7 @@ Settings `permissions.deny` rules match command prefixes, so `cd app && rm -rf ~
 | `git-clean` | `git clean -f…` | `git clean -n` |
 | `chmod-777` | `chmod -R 777` | `chmod 755 file` |
 | `disk-write` | `mkfs*`, `dd of=/dev/…` | `dd of=./disk.img` |
-| `pipe-to-shell` | `curl … \| sh`, `wget … \| sudo bash` | `curl -o install.sh …` |
+| `pipe-to-shell` | `curl … \| sh`, `wget … \| sudo bash`, `curl … \| /bin/bash -s`, `curl … \| tee install.sh \| sh` | `curl -o install.sh …`, `curl … \| jq .` |
 | `fork-bomb` | `:(){ :\|:& };:` | |
 
 **Secret files**: `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa`, `id_ed25519` and friends, `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `.aws/credentials`, `.docker/config.json`, direnv's `.envrc`, `.pgpass`, `.my.cnf`, `.htpasswd`, keystores (`*.jks`, `*.keystore`), and CLI tokens: `.kube/config`, GitHub CLI's `hosts.yml`, `.vault-token`, Terraform's `.terraformrc` and `credentials.tfrc.json`, gcloud's `application_default_credentials.json` and `credentials.db`, Azure CLI's `msal_token_cache.json`, `.cargo/credentials`, `.gem/credentials` and your own `.gradle/gradle.properties`; except `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and `*.pub`.
