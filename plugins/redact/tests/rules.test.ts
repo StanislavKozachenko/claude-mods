@@ -48,6 +48,21 @@ describe('known formats', () => {
     for (const [input, output] of cases) expect(clean(input)).toBe(output)
   })
 
+  test('a token as a URL user name is one placeholder, and a password after it still goes', async () => {
+    const token = 'ghp_FAKEfake0123456789abcdefghijABCDEFGHIJ'
+    const cases: [string, string, Record<string, number>][] = [
+      [`https://${token}@github.com/o/r.git`, 'https://[redacted:github-token]@github.com/o/r.git', { 'github-token': 1 }],
+      [
+        `https://${token}:SuperSecretPw9@github.com/o/r.git`,
+        'https://[redacted:github-token]:[redacted:url-password]@github.com/o/r.git',
+        { 'github-token': 1, 'url-password': 1 },
+      ],
+      [`https://x-access-token:${token}@github.com/o/r.git`, 'https://x-access-token:[redacted:github-token]@github.com/o/r.git', { 'github-token': 1 }],
+      ['http://user:SuperSecretPw9@[::1]:8080/', 'http://user:[redacted:url-password]@[::1]:8080/', { 'url-password': 1 }],
+    ]
+    for (const [input, output, hits] of cases) expect(redactText(input, rules, allow)).toEqual({ text: output, hits })
+  })
+
   test('their look-alikes stay', async () => {
     for (const text of [
       'see https://huggingface.co/hf_hub_download',
