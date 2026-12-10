@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [guard 0.3.2] - 2026-12-10
+
+### Fixed
+
+- block a curl form upload of a secret file (#108)
+
+---
+
 ## [redact 0.3.1] - 2026-12-03
 
 ### Fixed
