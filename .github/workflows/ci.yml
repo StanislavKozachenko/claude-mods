@@ -26,7 +26,9 @@ jobs:
 
       # A PR checks the mods it touches. Shared files (the pinned Claude Code
       # version, the check script, this workflow) can break any mod, so a change
-      # to them checks every mod, as does a push to main.
+      # to them checks every mod, as does a push to main. A mod's README is
+      # left out: no step of its check can fail on it (validate reads it for
+      # the plugin directory checks, which do not change its exit code).
       - name: Detect
         id: detect
         env:
@@ -44,7 +46,8 @@ jobs:
             if echo "$files" | grep -qE '^(package(-lock)?\.json|scripts/|\.github/workflows/ci\.yml|tsconfig)'; then
               mods="$all"
             else
-              mods=$(echo "$files" | sed -nE 's#^plugins/([^/]+)/.*#\1#p' | sort -u \
+              mods=$(echo "$files" | grep -vE '^plugins/[^/]+/README\.md$' \
+                | sed -nE 's#^plugins/([^/]+)/.*#\1#p' | sort -u \
                 | while read -r m; do [ -d "plugins/$m" ] && echo "$m"; done || true)
             fi
           fi
