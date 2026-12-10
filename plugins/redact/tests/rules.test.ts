@@ -224,6 +224,19 @@ describe('secret-named values', () => {
     expect(clean('CLIENT_SECRET=P@ss(w0rd)!')).toBe('CLIENT_SECRET=[redacted:secret-value]')
   })
 
+  test('a long unbroken run is left as it is, and secrets around it still go', async () => {
+    const hex = '0a1b2c3d4e5f6071'.repeat(18_750)
+    const slug = 'my-token-store-'.repeat(700)
+    const kebab = 'a-b.c_d'.repeat(40_000)
+    const text = [hex, `"apiKey": "${hex}"`, slug, `${slug}=hunter2hunter2`, kebab, `src/.env-3-DB_PASSWORD=hunter2hunter2`, `{"hash":"${hex}","token":"abcdef123456"}`].join('\n')
+    const expected = [hex, '"apiKey": "[redacted:secret-value]"', slug, `${slug}=[redacted:secret-value]`, kebab, 'src/.env-3-DB_PASSWORD=[redacted:secret-value]', `{"hash":"${hex}","token":"[redacted:secret-value]"}`].join('\n')
+
+    expect(hex.length).toBe(300_000)
+    const redacted = redactText(text, rules, allow)
+    expect(redacted.text === expected).toBe(true)
+    expect(redacted.hits).toEqual({ 'secret-value': 4 })
+  })
+
   test('generic: false keeps only known formats', async () => {
     const { rules: strict, allow: none } = buildRules({ generic: false })
     expect(redactText('DB_PASSWORD=hunter2-is-not-real', strict, none).text).toBe('DB_PASSWORD=hunter2-is-not-real')

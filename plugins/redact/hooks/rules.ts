@@ -13,8 +13,19 @@ export type Rule = {
 
 export type Hits = Record<string, number>
 
-const SECRET_NAME = String.raw`[A-Za-z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PASSPHRASE|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|AUTH_?KEY|CLIENT_SECRET|CREDENTIALS?)[A-Za-z0-9_.-]*`
-const SECRET_KEY = String.raw`[A-Za-z0-9_.-]*(?:secret|token|password|passwd|passphrase|api[_-]?key|private[_-]?key|access[_-]?key|auth[_-]?key|client[_-]?secret|credentials?)[A-Za-z0-9_.-]*`
+const NAME_WORD = String.raw`(?:SECRET|TOKEN|PASSWORD|PASSWD|PASSPHRASE|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|AUTH_?KEY|CLIENT_SECRET|CREDENTIALS?)`
+const KEY_WORD = String.raw`(?:secret|token|password|passwd|passphrase|api[_-]?key|private[_-]?key|access[_-]?key|auth[_-]?key|client[_-]?secret|credentials?)`
+
+/**
+ * A name that holds a secret word: a whole run of name characters, checked
+ * for the word once. What follows a name in every rule (a quote, a space,
+ * `=`, `:`) is not a name character, so the name always ends where its run
+ * does; `[…]*word[…]*` matched the same names, but went over the run's tail
+ * again for every secret word in it.
+ */
+const named = (word: string) => String.raw`(?=[A-Za-z0-9_.-]*${word})[A-Za-z0-9_.-]+`
+const SECRET_NAME = named(NAME_WORD)
+const SECRET_KEY = named(KEY_WORD)
 
 /**
  * What a tool puts before a file's line: a line number (Read, `cat -n`:
@@ -55,6 +66,8 @@ export const FORMAT_RULES: Rule[] = [
  * Values under a secret-looking name: catch what has no known format. The
  * groups `name` (the name) and `eq` (the `=` with its spacing) let
  * isNotSecretValue tell a value from code and from a name that only points at one.
+ * The two line rules look for a secret word in the line first, so a line
+ * without one is not tried from each `-` and `:` a line prefix could end at.
  */
 export const GENERIC_RULES: Rule[] = [
   // .env, shell, cmd and .properties style: DB_PASSWORD=..., export API_KEY="...",
@@ -64,19 +77,21 @@ export const GENERIC_RULES: Rule[] = [
   {
     kind: 'secret-value',
     pattern: new RegExp(
-      String.raw`(?<pre>^${LINE_PREFIX}[ \t]*(?:-[ \t]+["']?)?(?:(?:export|set)[ \t]+)?(?<name>${SECRET_NAME})(?<eq>[ \t]*=[ \t]*)["']?)(?<secret>[^\s"'#]+)`,
+      String.raw`(?<pre>^(?=.*${NAME_WORD})${LINE_PREFIX}[ \t]*(?:-[ \t]+["']?)?(?:(?:export|set)[ \t]+)?(?<name>${SECRET_NAME})(?<eq>[ \t]*=[ \t]*)["']?)(?<secret>[^\s"'#]+)`,
       'gim',
     ),
   },
-  // JSON, YAML, code: "apiKey": "...", password: '...', token = "..."
-  { kind: 'secret-value', pattern: new RegExp(String.raw`(?<pre>["']?(?<name>${SECRET_KEY})["']?[ \t]*[:=][ \t]*["'])(?<secret>[^"'\s]+)(?<post>["'])`, 'gi') },
+  // JSON, YAML, code: "apiKey": "...", password: '...', token = "...". The
+  // name starts where its run of name characters does: a start further in
+  // matches nothing more, and trying each made a long run quadratic.
+  { kind: 'secret-value', pattern: new RegExp(String.raw`(?<pre>["']?(?<![A-Za-z0-9_.-])(?<name>${SECRET_KEY})["']?[ \t]*[:=][ \t]*["'])(?<secret>[^"'\s]+)(?<post>["'])`, 'gi') },
   // Plain YAML: `password: hunter2`, `  - POSTGRES_PASSWORD: s3cr3t`, one word
   // to the end of the line or a comment. Not block scalars, anchors, aliases,
   // tags, flow collections or anything with spaces (prose, `${{ … }}`).
   {
     kind: 'secret-value',
     pattern: new RegExp(
-      String.raw`(?<pre>^${LINE_PREFIX}[ \t]*(?:-[ \t]+)?["']?(?<name>${SECRET_KEY})["']?(?<colon>:[ \t]+))(?<secret>[^\s"'#|>&*!{\[%@${'`'}]\S*)(?=[ \t]+#|[ \t]*\r?$)`,
+      String.raw`(?<pre>^(?=.*${KEY_WORD})${LINE_PREFIX}[ \t]*(?:-[ \t]+)?["']?(?<name>${SECRET_KEY})["']?(?<colon>:[ \t]+))(?<secret>[^\s"'#|>&*!{\[%@${'`'}]\S*)(?=[ \t]+#|[ \t]*\r?$)`,
       'gim',
     ),
   },
