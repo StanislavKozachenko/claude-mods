@@ -38,8 +38,9 @@ export const FORMAT_RULES: Rule[] = [
   { kind: 'npm-token', pattern: /\bnpm_[A-Za-z0-9]{36}\b/g },
   { kind: 'pypi-token', pattern: /\bpypi-[A-Za-z0-9_-]{50,}/g },
   { kind: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
-  // `postgres://app:pw@db`, and with no user name, as Redis writes it: `redis://:pw@cache:6379`
-  { kind: 'url-password', pattern: /(?<pre>\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)(?<secret>[^\s@/]+)(?<post>@)/gi },
+  // `postgres://app:pw@db`, and with no user name, as Redis writes it: `redis://:pw@cache:6379`.
+  // A user name a rule above replaced is one whole placeholder, never split at its `:`
+  { kind: 'url-password', pattern: /(?<pre>\b[a-z][a-z0-9+.-]*:\/\/(?:\[redacted:[a-z-]+\]|(?!\[redacted:)[^\s:/@])*:)(?<secret>[^\s@/]+)(?<post>@)/gi },
   { kind: 'auth-header', pattern: /(?<pre>\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+)(?<secret>[A-Za-z0-9._~+/=-]{12,})/gi },
   { kind: 'huggingface-token', pattern: /\bhf_[A-Za-z0-9]{30,}\b/g },
   { kind: 'digitalocean-token', pattern: /\bdo[opr]_v1_[a-f0-9]{64}\b/g },
