@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [redact 0.3.2] - 2026-12-10
+
+### Fixed
+
+- keep one placeholder for a token that is a URL's user name (#110)
+
+### Changed
+
+- check a long unbroken run for secret names in linear time (#112)
+
+---
+
 ## [guard 0.3.2] - 2026-12-10
 
 ### Fixed

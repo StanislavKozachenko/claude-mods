@@ -87,9 +87,9 @@
         "source": "git-subdir",
         "url": "https://github.com/StanislavKozachenko/claude-mods.git",
         "path": "plugins/redact",
-        "ref": "redact--v0.3.1"
+        "ref": "redact--v0.3.2"
       },
-      "version": "0.3.1",
+      "version": "0.3.2",
       "description": "Keeps secrets that tools print (keys, tokens, passwords, private keys) out of what the model reads and the next request sends",
       "category": "security",
       "keywords": [
