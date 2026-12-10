@@ -586,6 +586,18 @@ function checkWhole(command: string): Verdict | undefined {
   return undefined
 }
 
+/**
+ * The file an argument names: itself, `@.env` (curl -d), `name=.env`, or
+ * the file of a curl form part: `file=@.env` uploads it, `notes=<.env`
+ * reads a field from it, either with a `;type=…` suffix or a quoted name.
+ */
+function fileOf(arg: string): string {
+  const part = /^[^=]+=[@<]"?([^";]*)/.exec(arg)
+  if (part) return part[1]!
+
+  return arg.replace(/^@/, '').replace(/^[A-Za-z_]+=/, '')
+}
+
 function checkSecretMentions(words: string[], policy: Policy): Verdict | undefined {
   const [program = '', ...args] = words
   const name = basename(program)
@@ -601,7 +613,7 @@ function checkSecretMentions(words: string[], policy: Policy): Verdict | undefin
     if (!isRedirect && !/^\d*(>>?|<)/.test(arg) && !FILE_TOUCHERS.has(name) && !isGitAdd) continue
     if (target === undefined || target === '' || target.startsWith('-')) continue
 
-    const verdict = checkPath(target.replace(/^@/, '').replace(/^[A-Za-z_]+=/, ''), policy)
+    const verdict = checkPath(fileOf(target), policy)
     if (verdict) return { ...verdict, subject: words.join(' ') }
   }
 
