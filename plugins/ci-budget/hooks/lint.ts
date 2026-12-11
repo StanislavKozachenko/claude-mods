@@ -124,6 +124,33 @@ function jobTimeouts(all: string[]): { jobs: number; timeouts: number } {
   return { jobs, timeouts }
 }
 
+const unquoted = (value: string) => value.trim().replace(/^(["'])(.*)\1$/, '$2')
+
+/** The workflow names under `workflow_run: workflows:`, inline (`[A, "B"]`) or as a block list. */
+function watchedWorkflows(all: string[]): string[] {
+  const names: string[] = []
+
+  for (const { body } of blockUnder(all, /^\s*workflow_run:\s*$/)) {
+    body.forEach((line, i) => {
+      const key = line.match(/^\s*workflows:\s*(.*)$/)
+      if (!key) return
+      const value = key[1]!.trim()
+      if (value.startsWith('[')) {
+        names.push(...value.replace(/^\[|\]$/g, '').split(',').map(unquoted))
+      } else if (value !== '') {
+        names.push(unquoted(value))
+      } else {
+        for (const next of body.slice(i + 1)) {
+          if (indentOf(next) < indentOf(line) || !next.trim().startsWith('- ')) break
+          names.push(unquoted(next.trim().slice(2)))
+        }
+      }
+    })
+  }
+
+  return names.filter(name => name !== '')
+}
+
 /** The spend risks in a workflow, one sentence each, worst first. */
 export function lintWorkflow(text: string, options: { isPrivate?: boolean } = {}): string[] {
   const all = lines(text).map(stripComment)
@@ -175,8 +202,7 @@ export function lintWorkflow(text: string, options: { isPrivate?: boolean } = {}
   }
 
   const name = all.find(line => /^name:/.test(line))?.replace(/^name:\s*/, '').replace(/^["']|["']$/g, '').trim()
-  const watched = blockUnder(all, /^\s*workflow_run:\s*$/)[0]?.body.join(' ') ?? ''
-  if (name && watched.includes(name)) {
+  if (name && watchedWorkflows(all).includes(name)) {
     warnings.push(`It triggers on workflow_run of "${name}", its own name: every run starts another one.`)
   }
 
