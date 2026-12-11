@@ -116,6 +116,16 @@ jobs:
       expect([rare, lintWorkflow(scheduled.replace('*/5 * * * *', rare))]).toEqual([rare, []])
     }
 
+    // YAML reads a schedule that starts with a digit without quotes, and one in double quotes
+    for (const spelled of ['0 * * * *', '"0 * * * *"', "'0 * * * *'  # hourly", '0 * * * *   # hourly', "'0 * * * *'   "]) {
+      expect([spelled, lintWorkflow(scheduled.replace("'*/5 * * * *'", spelled))]).toEqual([
+        spelled,
+        ['The schedule "0 * * * *" runs 24 times a day, about 720 runs a month.'],
+      ])
+    }
+    expect(lintWorkflow(scheduled.replace("'*/5 * * * *'", '0 3 * * *'))).toEqual([])
+    expect(lintWorkflow(scheduled.replace("    - cron: '*/5 * * * *'", "    [{ cron: '*/5 * * * *' }]"))).toHaveLength(1)
+
     const looping = `name: Deploy\non:\n  workflow_run:\n    workflows: [Deploy]\n    types: [completed]\njobs:\n  go:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n`
     expect(lintWorkflow(looping)).toEqual(['It triggers on workflow_run of "Deploy", its own name: every run starts another one.'])
   })

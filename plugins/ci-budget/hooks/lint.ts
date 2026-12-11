@@ -190,15 +190,17 @@ export function lintWorkflow(text: string, options: { isPrivate?: boolean } = {}
   }
 
   for (const line of all) {
-    const cron = line.match(/cron:\s*["']([^"']+)["']/)
-    if (!cron) continue
-    const perDay = cronRunsPerDay(cron[1]!)
-    const days = cronDaysPerMonth(cron[1]!)
+    // YAML takes a schedule without quotes when it starts with a digit: `cron: 0 * * * *`
+    const found = line.match(/\bcron:\s*(?:(["'])(.+?)\1|(\d[\w\s*,/-]*))/)
+    const expression = (found?.[2] ?? found?.[3])?.trim()
+    if (!expression) continue
+    const perDay = cronRunsPerDay(expression)
+    const days = cronDaysPerMonth(expression)
     const perMonth = Math.round(perDay * days)
     // Hourly every day, or as many runs on fewer days
     if (perMonth < 24 * 30) continue
     const when = days === 30 ? 'a day' : 'on each day it fires'
-    warnings.push(`The schedule "${cron[1]}" runs ${perDay} times ${when}, about ${perMonth} runs a month.`)
+    warnings.push(`The schedule "${expression}" runs ${perDay} times ${when}, about ${perMonth} runs a month.`)
   }
 
   const name = all.find(line => /^name:/.test(line))?.replace(/^name:\s*/, '').replace(/^["']|["']$/g, '').trim()
