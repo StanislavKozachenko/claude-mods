@@ -8,6 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [ci-budget 0.2.1] - 2026-12-11
+
+### Fixed
+
+- recognise a remote on ssh.github.com:443 and ignore look-alike hosts (#131)
+- check a schedule written without quotes (#129)
+- report a workflow_run loop only when the workflow lists its own name (#125)
+- act on a real git push or gh workflow run, not on text that mentions one (#123)
+- count a schedule's runs only on the days it fires (#121)
+- warn about a job without a timeout when only its steps have one (#117)
+
+---
+
 ## [redact 0.3.2] - 2026-12-10
 
 ### Fixed
