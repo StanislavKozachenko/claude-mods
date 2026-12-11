@@ -54,12 +54,23 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
-/** The first non-empty line, Markdown marks dropped, cut to `max` characters. */
+/**
+ * A line without its Markdown emphasis. Code spans keep their text as it is,
+ * and an underscore inside a word is part of a name, not a mark:
+ * `test_utils.py` stays, `_done_` is `done`.
+ */
+const plain = (line: string) =>
+  line
+    .split('`')
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(/\*/g, '').replace(/(^|[^\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu, '$1')))
+    .join('')
+
+/** The first non-empty line, Markdown marks dropped, cut to `max` characters. A code fence's own line is skipped. */
 export function firstLine(text: string, max = 140): string {
   const line =
     text
       .split('\n')
-      .map(part => part.replace(/^[#>*\-\s]+/, '').replace(/[*_`]/g, '').trim())
+      .map(part => (/^\s*(```|~~~)/.test(part) ? '' : plain(part.replace(/^[#>*\-\s]+/, '')).trim()))
       .find(part => part.length > 0) ?? ''
 
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line

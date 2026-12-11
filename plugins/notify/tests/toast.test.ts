@@ -46,6 +46,18 @@ describe('texts', () => {
     expect(firstLine('   ')).toBe('')
   })
 
+  test('firstLine keeps the underscores of a name', async () => {
+    expect(firstLine('Updated `parse_args` in test_utils.py and `__init__.py`')).toBe('Updated parse_args in test_utils.py and __init__.py')
+    expect(firstLine('- [x] Raised MAX_RETRY_COUNT to 5')).toBe('[x] Raised MAX_RETRY_COUNT to 5')
+    expect(firstLine('_All_ tests pass, __really__ (_twice_).')).toBe('All tests pass, really (twice).')
+    expect(firstLine('Globs such as `*.test.ts` match **nothing**')).toBe('Globs such as *.test.ts match nothing')
+  })
+
+  test('firstLine skips the line that opens a code fence', async () => {
+    expect(firstLine('```ts\nconst a = 1\n```')).toBe('const a = 1')
+    expect(firstLine('```\n```\nDone.')).toBe('Done.')
+  })
+
   test('title names the project folder', async () => {
     expect(title('C:\\Users\\me\\claude-mods')).toBe('Claude Code · claude-mods')
     expect(title('/home/me/app/')).toBe('Claude Code · app')
