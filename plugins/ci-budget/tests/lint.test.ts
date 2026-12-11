@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { cronRunsPerDay, isWorkflowPath, lintWorkflow, matrixSize } from '../hooks/lint'
+import { cronDaysPerMonth, cronRunsPerDay, isWorkflowPath, lintWorkflow, matrixSize } from '../hooks/lint'
 
 const CAREFUL = `name: CI
 on:
@@ -107,6 +107,15 @@ jobs:
     const scheduled = `name: Poll\non:\n  schedule:\n    - cron: '*/5 * * * *'\njobs:\n  poll:\n    runs-on: ubuntu-latest\n    timeout-minutes: 2\n`
     expect(lintWorkflow(scheduled)).toEqual(['The schedule "*/5 * * * *" runs 288 times a day, about 8640 runs a month.'])
 
+    // Every 5 minutes on weekdays only: 288 a day on 5 days of 7
+    expect(lintWorkflow(scheduled.replace('*/5 * * * *', '*/5 * * * 1-5'))).toEqual([
+      'The schedule "*/5 * * * 1-5" runs 288 times on each day it fires, about 6171 runs a month.',
+    ])
+    // Hourly, but on Sundays or on the 1st alone: no more runs than a few a day
+    for (const rare of ['0 * * * 0', '0 * * * SUN', '0 * 1 * *', '*/30 * * 1,7 *']) {
+      expect([rare, lintWorkflow(scheduled.replace('*/5 * * * *', rare))]).toEqual([rare, []])
+    }
+
     const looping = `name: Deploy\non:\n  workflow_run:\n    workflows: [Deploy]\n    types: [completed]\njobs:\n  go:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n`
     expect(lintWorkflow(looping)).toEqual(['It triggers on workflow_run of "Deploy", its own name: every run starts another one.'])
   })
@@ -118,6 +127,24 @@ describe('helpers', () => {
     expect(cronRunsPerDay('0 * * * *')).toBe(24)
     expect(cronRunsPerDay('*/15 9-17 * * 1-5')).toBe(36)
     expect(cronRunsPerDay('0,30 */2 * * *')).toBe(24)
+  })
+
+  test('cronDaysPerMonth', async () => {
+    expect(cronDaysPerMonth('0 3 * * *')).toBe(30)
+    expect(cronDaysPerMonth('0 3 1 * *')).toBe(1)
+    expect(cronDaysPerMonth('0 3 1,15 * *')).toBe(2)
+    expect(cronDaysPerMonth('0 3 * * 0-6')).toBe(30)
+    expect(cronDaysPerMonth('0 3 * * 0-7')).toBe(30)
+    expect(Math.round(cronDaysPerMonth('0 3 * * 1-5') * 10)).toBe(214)
+    expect(Math.round(cronDaysPerMonth('0 3 * * MON-FRI') * 10)).toBe(214)
+    expect(Math.round(cronDaysPerMonth('0 3 * * 1') * 10)).toBe(43)
+    expect(Math.round(cronDaysPerMonth('0 3 * * sat,sun') * 10)).toBe(86)
+    // Either day field fires it
+    expect(Math.round(cronDaysPerMonth('0 3 1 * 1') * 10)).toBe(53)
+    // Two months of twelve
+    expect(cronDaysPerMonth('0 3 * 1,7 *')).toBe(5)
+    expect(cronDaysPerMonth('0 3 * JAN-JUN *')).toBe(15)
+    expect(cronDaysPerMonth('0 3 * jul-dec *')).toBe(15)
   })
 
   test('matrixSize and isWorkflowPath', async () => {

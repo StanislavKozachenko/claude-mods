@@ -82,7 +82,7 @@ Flags, with how to fix each:
 - macOS (×10) and Windows (×2) runners in a private repo
 - pull request workflows without `concurrency` + `cancel-in-progress`
 - `push` to every branch together with `pull_request` (each PR push runs twice)
-- schedules that fire 24 or more times a day
+- schedules that add up to an hourly run or more (720 runs a month), counting only the days the schedule fires on
 - `workflow_run` on the workflow's own name (each run starts another)
 
 The check reads the YAML text (a mod has no YAML parser), so it can miss an unusual layout; it never blocks a write.

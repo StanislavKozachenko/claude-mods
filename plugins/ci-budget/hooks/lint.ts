@@ -52,25 +52,51 @@ export function matrixSize(text: string): number {
   return largest
 }
 
-/** How often a cron expression fires per day, from its minute and hour fields. */
+const CRON_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+// How many of its `range` values a cron field names: `*`, `5`, `1-5`,
+// `MON-FRI`, a step over either (`0-30/10`) and lists of them.
+function cronCount(field: string, range: number): number {
+  const total = field
+    .toLowerCase()
+    // A name counts like a number: only how far apart two are matters, and days and months never share a field
+    .replace(/[a-z]{3}/g, name => String(Math.max(0, CRON_NAMES.indexOf(name))))
+    .split(',')
+    .map(part => {
+      const step = part.match(/^(\*|\d+-\d+)\/(\d+)$/)
+      if (step) {
+        const [from, to] = step[1] === '*' ? [0, range - 1] : step[1]!.split('-').map(Number)
+        return Math.floor((to! - from!) / Math.max(1, Number(step[2]))) + 1
+      }
+      if (part === '*') return range
+      const span = part.match(/^(\d+)-(\d+)$/)
+      return span ? Number(span[2]) - Number(span[1]) + 1 : 1
+    })
+    .reduce((sum, n) => sum + n, 0)
+
+  return Math.min(range, Math.max(1, total))
+}
+
+/** How often a cron expression fires on a day it fires, from its minute and hour fields. */
 export function cronRunsPerDay(expression: string): number {
   const [minute = '*', hour = '*'] = expression.trim().split(/\s+/)
-  const count = (field: string, range: number) =>
-    field
-      .split(',')
-      .map(part => {
-        const step = part.match(/^(\*|\d+-\d+)\/(\d+)$/)
-        if (step) {
-          const [from, to] = step[1] === '*' ? [0, range - 1] : step[1]!.split('-').map(Number)
-          return Math.floor((to! - from!) / Number(step[2])) + 1
-        }
-        if (part === '*') return range
-        const span = part.match(/^(\d+)-(\d+)$/)
-        return span ? Number(span[2]) - Number(span[1]) + 1 : 1
-      })
-      .reduce((sum, n) => sum + n, 0)
 
-  return count(minute, 60) * count(hour, 24)
+  return cronCount(minute, 60) * cronCount(hour, 24)
+}
+
+/**
+ * The days of a 30-day month a cron expression fires on, from its day of
+ * month, month and day of week fields. When both days are given cron fires
+ * on either; a month list spreads its months' runs over the year.
+ */
+export function cronDaysPerMonth(expression: string): number {
+  const [, , dayOfMonth = '*', month = '*', dayOfWeek = '*'] = expression.trim().split(/\s+/)
+  const byDate = dayOfMonth === '*' ? undefined : Math.min(30, cronCount(dayOfMonth, 31))
+  // `0-7` names every day: 7 is Sunday again
+  const byWeekday = dayOfWeek === '*' ? undefined : (cronCount(dayOfWeek, 7) * 30) / 7
+  const days = byDate === undefined ? (byWeekday ?? 30) : byWeekday === undefined ? byDate : Math.min(30, byDate + byWeekday)
+
+  return (days * cronCount(month, 12)) / 12
 }
 
 /**
@@ -140,7 +166,12 @@ export function lintWorkflow(text: string, options: { isPrivate?: boolean } = {}
     const cron = line.match(/cron:\s*["']([^"']+)["']/)
     if (!cron) continue
     const perDay = cronRunsPerDay(cron[1]!)
-    if (perDay >= 24) warnings.push(`The schedule "${cron[1]}" runs ${perDay} times a day, about ${perDay * 30} runs a month.`)
+    const days = cronDaysPerMonth(cron[1]!)
+    const perMonth = Math.round(perDay * days)
+    // Hourly every day, or as many runs on fewer days
+    if (perMonth < 24 * 30) continue
+    const when = days === 30 ? 'a day' : 'on each day it fires'
+    warnings.push(`The schedule "${cron[1]}" runs ${perDay} times ${when}, about ${perMonth} runs a month.`)
   }
 
   const name = all.find(line => /^name:/.test(line))?.replace(/^name:\s*/, '').replace(/^["']|["']$/g, '').trim()
