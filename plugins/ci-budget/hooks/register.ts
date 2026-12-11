@@ -3,6 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { CiBudgetSnapshot, CiBudgetWatch } from '../types'
 import { isWorkflowPath, lintWorkflow } from './lint'
+import { triggersOf } from './shell'
 import {
   INCLUDED_MINUTES,
   actionsBudget,
@@ -389,8 +390,7 @@ export const register: Register = (on, raw) => {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const isDispatch = /\bgh\s+workflow\s+run\b/.test(e.command)
-    const isPush = /\bgit\s+push\b/.test(e.command)
+    const { isDispatch, isPush } = triggersOf(e.command)
     if (!isDispatch && !isPush) return next(e)
 
     const measured = await read($, snapshot)

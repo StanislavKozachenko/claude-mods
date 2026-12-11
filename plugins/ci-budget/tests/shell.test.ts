@@ -1,0 +1,77 @@
+import { describe, expect, test } from 'claude-code/testing'
+
+import { triggersOf } from '../hooks/shell'
+
+const NONE = { isDispatch: false, isPush: false }
+const PUSH = { isDispatch: false, isPush: true }
+const DISPATCH = { isDispatch: true, isPush: false }
+
+describe('triggersOf', () => {
+  test('a push, however it is spelled', async () => {
+    for (const command of [
+      'git push',
+      'git push -u origin feat/x',
+      'git -C ../other push origin main',
+      'git -c push.default=current push',
+      'npm test && git push',
+      'git add -A; git commit -m wip; git push --force-with-lease',
+      'cd app\ngit push',
+      'sudo -u deploy git push',
+      'GIT_SSH_COMMAND="ssh -i key" git push',
+      'timeout 60 /usr/bin/git push origin HEAD',
+      'if npm test; then git push; fi',
+      'bash -c "git push origin main"',
+      'echo "pushed $(git push 2>&1 | tail -1)"',
+      "bash <<'EOF'\ngit push\nEOF",
+    ]) {
+      expect([command, triggersOf(command)]).toEqual([command, PUSH])
+    }
+  })
+
+  test('a workflow dispatch', async () => {
+    for (const command of [
+      'gh workflow run deploy.yml',
+      'gh workflow run Release -f mod=guard -f bump=auto',
+      'git pull && gh workflow run ci.yml --ref main',
+      'GH_TOKEN=x gh workflow run ci.yml',
+      'eval "gh workflow run ci.yml"',
+    ]) {
+      expect([command, triggersOf(command)]).toEqual([command, DISPATCH])
+    }
+    expect(triggersOf('git push && gh workflow run deploy.yml')).toEqual({ isDispatch: true, isPush: true })
+  })
+
+  test('text that only mentions them is not a command', async () => {
+    for (const command of [
+      'git commit -m "docs: when to use gh workflow run"',
+      'git commit -m "ci: run after git push"',
+      "echo 'then git push and gh workflow run deploy.yml'",
+      'grep -rn "git push" docs',
+      'gh pr create --title "ci: watch runs after git push" --body "gh workflow run starts one"',
+      "gh issue create --body \"$(cat <<'EOF'\nRun git push, then gh workflow run deploy.yml\nEOF\n)\"",
+      "cat > notes.md <<EOF\ngit push\ngh workflow run ci.yml\nEOF",
+      'npm test # then git push',
+      'git log --grep "git push"',
+      'git stash push -m wip',
+      'git config alias.p push',
+      'gh workflow list',
+      'gh workflow view deploy.yml',
+      'gh run list --workflow run.yml',
+    ]) {
+      expect([command, triggersOf(command)]).toEqual([command, NONE])
+    }
+  })
+
+  test('a dry run and a help page start nothing', async () => {
+    for (const command of [
+      'git push --dry-run',
+      'git push -n origin main',
+      'git push origin main --dry-run',
+      'git push --help',
+      'git push -h',
+      'gh workflow run --help',
+    ]) {
+      expect([command, triggersOf(command)]).toEqual([command, NONE])
+    }
+  })
+})
