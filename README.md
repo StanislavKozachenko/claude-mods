@@ -6,6 +6,8 @@
 
 A collection of [Claude Code](https://code.claude.com) mods, shipped as plugins.
 
+📖 [Full documentation](https://stanislavkozachenko.github.io/claude-mods/)
+
 A mod is a small TypeScript function in a plugin that hooks into Claude Code itself: it can hold or rewrite a tool call, draw UI, add a command, or replace a built-in feature. Mods run inside the Claude Code process, so there is no subprocess per event, no `jq` and no exit codes.
 
 ## Install

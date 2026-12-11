@@ -8,3 +8,8 @@ node_modules/
 # Written by scripts/release.mjs and the Release workflow
 release-notes.md
 commit.json
+
+# Written by scripts/build-docs.mjs and VitePress
+docs/mods/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
