@@ -20,6 +20,7 @@ export default defineConfig({
   lastUpdated: true,
   sitemap: { hostname: SITE },
   head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/claude-mods/favicon.svg' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'claude-mods' }],
     ['meta', { name: 'twitter:card', content: 'summary' }],
@@ -52,6 +53,7 @@ export default defineConfig({
   },
 
   themeConfig: {
+    logo: { src: '/favicon.svg', alt: 'claude-mods', width: 24, height: 24 },
     nav: [
       { text: 'Mods', link: '/mods/' },
       { text: 'Install', link: '/install' },
