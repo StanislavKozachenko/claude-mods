@@ -121,6 +121,29 @@ jobs:
   })
 })
 
+describe('workflow_run', () => {
+  const watching = (name: string, on: string) => `name: ${name}\non:\n  workflow_run:\n${on}\n    types: [completed]\n    branches: [main]\njobs:\n  go:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n`
+  const LOOP = (name: string) => [`It triggers on workflow_run of "${name}", its own name: every run starts another one.`]
+
+  test('its own name in the list, however the list is written', async () => {
+    expect(lintWorkflow(watching('Deploy', '    workflows: [Build, "Deploy"]'))).toEqual(LOOP('Deploy'))
+    expect(lintWorkflow(watching('Deploy', "    workflows:\n      - Build\n      - 'Deploy'"))).toEqual(LOOP('Deploy'))
+    expect(lintWorkflow(watching('Deploy', '    workflows:\n    - Deploy'))).toEqual(LOOP('Deploy'))
+    expect(lintWorkflow(watching('"Deploy site"', '    workflows: ["Deploy site"]'))).toEqual(LOOP('Deploy site'))
+  })
+
+  test('another workflow whose name contains its own is not a loop', async () => {
+    expect(lintWorkflow(watching('Deploy', '    workflows: [Build and Deploy Preview]'))).toEqual([])
+    expect(lintWorkflow(watching('CI', '    workflows: ["CI Build"]'))).toEqual([])
+    expect(lintWorkflow(watching('Deploy', '    workflows:\n      - Pre-Deploy\n      - Deploy docs'))).toEqual([])
+  })
+
+  test('nor is a workflow named like a branch or an activity type', async () => {
+    expect(lintWorkflow(watching('main', '    workflows: [Build]'))).toEqual([])
+    expect(lintWorkflow(watching('completed', '    workflows: [Build]'))).toEqual([])
+  })
+})
+
 describe('helpers', () => {
   test('cronRunsPerDay', async () => {
     expect(cronRunsPerDay('0 3 * * *')).toBe(1)
