@@ -13,10 +13,14 @@
     "node": ">=22"
   },
   "scripts": {
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "docs:dev": "node scripts/build-docs.mjs && vitepress dev docs",
+    "docs:build": "node scripts/build-docs.mjs && vitepress build docs",
+    "docs:preview": "vitepress preview docs"
   },
   "devDependencies": {
     "@anthropic-ai/claude-code": "2.1.341",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitepress": "^1.6.4"
   }
 }
