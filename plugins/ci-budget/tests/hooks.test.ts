@@ -114,6 +114,20 @@ test('gh workflow run is denied at blockAt, and /ci-budget off from the person l
   expect((await $.tool.call({ tool: 'Bash', command: 'gh workflow run deploy.yml' })).deny).toBeUndefined()
 })
 
+test('a command that only mentions gh workflow run is not denied', async ($, on) => {
+  engine(on, {
+    ...ORG_REPO,
+    'organizations/acme/settings/billing/usage': { stdout: usage(2_100) },
+    'organizations/acme/settings/billing/budgets': { stdout: { budgets: [] } },
+  })
+  await $.command.run(command('refresh'))
+
+  for (const mention of ['git commit -m "docs: when to use gh workflow run"', "echo 'gh workflow run deploy.yml'"]) {
+    expect((await $.tool.call({ tool: 'Bash', command: mention })).deny).toBeUndefined()
+  }
+  expect((await $.tool.call({ tool: 'Bash', command: 'git pull && gh workflow run deploy.yml' })).deny).toContain('ci-budget blocked this')
+})
+
 test('a workflow written with spend risks comes back with them for the model', async ($, on) => {
   engine(on, { ...ORG_REPO, 'organizations/acme/settings/billing/usage': { stdout: usage(10) } })
   await $.command.run(command('refresh'))
@@ -200,4 +214,21 @@ test('watched runs show below statusFrom', async ($, on) => {
   await $.tool.call({ tool: 'Bash', command: 'git push' })
   await clock.advance(15_000)
   expect(statuses.at(-1)).toBe('CI 1 running')
+})
+
+test('a dry-run push and a commit message that mentions a push start no watch', async ($, on) => {
+  const { asked, statuses, clock } = engine(on, {
+    ...BILLED,
+    'organizations/acme/settings/billing/usage': { stdout: usage(100) },
+    'repos/acme/backend/actions/runs?': {
+      stdout: { workflow_runs: [{ id: 9, name: 'CI', status: 'in_progress', conclusion: null, html_url: '' }] },
+    },
+    'repos/acme/backend/actions/runs/9/jobs': { stdout: { jobs: [] } },
+  })
+  await $.command.run(command('refresh'))
+  await $.tool.call({ tool: 'Bash', command: 'git push --dry-run' })
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "ci: watch runs after git push"' })
+  await clock.advance(15_000)
+  expect(asked.filter(path => path.includes('/actions/runs?'))).toEqual([])
+  expect(statuses.at(-1)).toBeUndefined()
 })
