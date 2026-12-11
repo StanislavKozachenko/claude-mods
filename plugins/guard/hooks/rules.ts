@@ -598,6 +598,28 @@ function fileOf(arg: string): string {
   return arg.replace(/^@/, '').replace(/^[A-Za-z_]+=/, '')
 }
 
+/** curl's and wget's one-letter options that take a value, which may be attached to them: `-d@.env`, `-T.env`. */
+const VALUED_SHORT: Record<string, string> = {
+  curl: 'AbcCdDeEFHKmoPQrtTuUwxXyYz',
+  wget: 'aABDeiIlLoOPQRtTUwX',
+}
+
+/**
+ * The value an option of curl or wget carries in its own word:
+ * `--post-file=.env`, `-d@.env`, `-sSFfile=@.env`. Other programs' options
+ * are left alone: `rsync --exclude=.env` names the file to keep it out.
+ */
+function attachedValue(name: string, arg: string): string | undefined {
+  const valued = Object.hasOwn(VALUED_SHORT, name) ? VALUED_SHORT[name] : undefined
+  if (valued === undefined) return undefined
+  const long = /^--[^=]+=(.+)$/.exec(arg)
+  if (long) return long[1]
+  if (!/^-[^-]/.test(arg)) return undefined
+  const at = [...arg].findIndex((char, i) => i > 0 && valued.includes(char))
+
+  return at < 0 || at === arg.length - 1 ? undefined : arg.slice(at + 1)
+}
+
 function checkSecretMentions(words: string[], policy: Policy): Verdict | undefined {
   const [program = '', ...args] = words
   const name = basename(program)
@@ -611,10 +633,15 @@ function checkSecretMentions(words: string[], policy: Policy): Verdict | undefin
     const target = isRedirect ? args[i + 1] : arg.replace(/^\d*(>>?|<)&?/, '')
 
     if (!isRedirect && !/^\d*(>>?|<)/.test(arg) && !FILE_TOUCHERS.has(name) && !isGitAdd) continue
-    if (target === undefined || target === '' || target.startsWith('-')) continue
+    const value = target?.startsWith('-') ? attachedValue(name, target) : target
+    if (value === undefined || value === '') continue
 
-    const verdict = checkPath(fileOf(target), policy)
-    if (verdict) return { ...verdict, subject: words.join(' ') }
+    // curl --data-urlencode name@.env sends the file as the field `name`
+    const field = name === 'curl' ? /^[^=@/]*@(.+)$/.exec(value)?.[1] : undefined
+    for (const file of field === undefined ? [fileOf(value)] : [fileOf(value), field]) {
+      const verdict = checkPath(file, policy)
+      if (verdict) return { ...verdict, subject: words.join(' ') }
+    }
   }
 
   return undefined
