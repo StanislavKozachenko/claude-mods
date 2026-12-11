@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [guard 0.3.3] - 2026-12-11
+
+### Fixed
+
+- block a secret file attached to a curl or wget option (#119)
+
+---
+
 ## [ci-budget 0.2.1] - 2026-12-11
 
 ### Fixed
