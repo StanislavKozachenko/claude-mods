@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [notify 0.3.1] - 2026-12-11
+
+### Fixed
+
+- keep the underscores of file and variable names in the notification text (#127)
+
+---
+
 ## [guard 0.3.3] - 2026-12-11
 
 ### Fixed
