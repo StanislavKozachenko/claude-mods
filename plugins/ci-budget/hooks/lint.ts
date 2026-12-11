@@ -73,14 +73,38 @@ export function cronRunsPerDay(expression: string): number {
   return count(minute, 60) * count(hour, 24)
 }
 
+/**
+ * The jobs that run on a runner and how many of them set `timeout-minutes`.
+ * Both are read among a job's own keys: a step's `timeout-minutes` limits
+ * that step alone, and a job that calls a reusable workflow has neither.
+ */
+function jobTimeouts(all: string[]): { jobs: number; timeouts: number } {
+  let jobs = 0
+  let timeouts = 0
+
+  for (const { body } of blockUnder(all, /^jobs:\s*$/)) {
+    const jobIndent = body.length > 0 ? Math.min(...body.map(indentOf)) : 0
+    const starts = body.flatMap((line, i) => (indentOf(line) === jobIndent ? [i] : []))
+    starts.forEach((start, n) => {
+      const own = body.slice(start + 1, starts[n + 1])
+      const keyIndent = own.length > 0 ? Math.min(...own.map(indentOf)) : 0
+      const keys = own.filter(line => indentOf(line) === keyIndent).map(line => line.trim())
+      if (!keys.some(key => key.startsWith('runs-on:'))) return
+      jobs++
+      if (keys.some(key => key.startsWith('timeout-minutes:'))) timeouts++
+    })
+  }
+
+  return { jobs, timeouts }
+}
+
 /** The spend risks in a workflow, one sentence each, worst first. */
 export function lintWorkflow(text: string, options: { isPrivate?: boolean } = {}): string[] {
   const all = lines(text).map(stripComment)
   const warnings: string[] = []
   const has = (pattern: RegExp) => all.some(line => pattern.test(line))
 
-  const jobs = all.filter(line => /^\s+runs-on:/.test(line)).length
-  const timeouts = all.filter(line => /^\s+timeout-minutes:/.test(line)).length
+  const { jobs, timeouts } = jobTimeouts(all)
   if (jobs > 0 && timeouts < jobs) {
     warnings.push(
       `${jobs - timeouts} of ${jobs} jobs have no timeout-minutes: a stuck job runs for up to 6 hours (360 minutes) before GitHub stops it. Set timeout-minutes on each job.`,

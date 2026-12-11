@@ -53,6 +53,52 @@ describe('lintWorkflow', () => {
     expect(warnings.some(w => w.includes('runs it twice'))).toBe(true)
   })
 
+  test('a timeout on a step does not stand in for the job that has none', async () => {
+    const stepOnly = `name: CI
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: npm test
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm run e2e
+        timeout-minutes: 20
+      - name: Upload
+        timeout-minutes: 5
+        run: npm run upload
+`
+    expect(lintWorkflow(stepOnly).map(w => w.split(':')[0])).toEqual(['1 of 2 jobs have no timeout-minutes'])
+    expect(lintWorkflow(stepOnly.replace('    steps:\n      - run: npm run e2e', '    timeout-minutes: 30\n    steps:\n      - run: npm run e2e'))).toEqual([])
+  })
+
+  test('a job that calls a reusable workflow is not asked for a timeout', async () => {
+    const calling = `name: CI
+on:
+  push:
+    branches: [main]
+jobs:
+  shared:
+    uses: acme/workflows/.github/workflows/test.yml@v1
+    with:
+      timeout-minutes: 5
+  # the only job on a runner
+  build:
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 10
+    steps:
+      - run: make
+`
+    expect(lintWorkflow(calling)).toEqual([])
+    expect(lintWorkflow(calling.replace('    timeout-minutes: 10\n', '')).map(w => w.split(':')[0])).toEqual(['1 of 1 jobs have no timeout-minutes'])
+  })
+
   test('runner costs are not raised for a public repo', async () => {
     expect(lintWorkflow(CARELESS, { isPrivate: false }).some(w => w.includes('runners cost'))).toBe(false)
   })
