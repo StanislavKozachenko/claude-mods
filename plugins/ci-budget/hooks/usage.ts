@@ -5,9 +5,13 @@ import type { CiBudgetBudget } from '../types'
 
 export type Remote = { owner: string; name: string }
 
-/** `git@github.com:o/r.git`, `https://github.com/o/r`, `ssh://git@github.com/o/r.git` */
+/**
+ * `git@github.com:o/r.git`, `https://github.com/o/r`, `ssh://git@github.com/o/r.git`,
+ * and SSH over the HTTPS port, `ssh://git@ssh.github.com:443/o/r.git`. The host
+ * is github.com or under it: `notgithub.com` is another site.
+ */
 export function parseRemote(url: string): Remote | undefined {
-  const match = url.trim().match(/github\.com[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i)
+  const match = url.trim().match(/(?:^|[/@.])github\.com(?::\d+)?[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i)
   return match ? { owner: match[1]!, name: match[2]! } : undefined
 }
 

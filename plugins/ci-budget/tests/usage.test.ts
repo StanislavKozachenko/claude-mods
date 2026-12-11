@@ -30,6 +30,12 @@ describe('reading GitHub', () => {
     expect(parseRemote('https://github.com/o/r')).toEqual({ owner: 'o', name: 'r' })
     expect(parseRemote('ssh://git@github.com/o/r.git\n')).toEqual({ owner: 'o', name: 'r' })
     expect(parseRemote('https://gitlab.com/o/r.git')).toBeUndefined()
+    expect(parseRemote('ssh://git@ssh.github.com:443/o/r.git')).toEqual({ owner: 'o', name: 'r' })
+    expect(parseRemote('https://token@github.com/o/my.repo.git/')).toEqual({ owner: 'o', name: 'my.repo' })
+    expect(parseRemote('git@github.com:123/r.git')).toEqual({ owner: '123', name: 'r' })
+    expect(parseRemote('https://notgithub.com/o/r.git')).toBeUndefined()
+    expect(parseRemote('git@mygithub.com:o/r.git')).toBeUndefined()
+    expect(parseRemote('https://github.company.example/o/r')).toBeUndefined()
   })
 
   test('period', async () => {
