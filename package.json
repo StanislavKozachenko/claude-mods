@@ -22,5 +22,8 @@
     "@anthropic-ai/claude-code": "2.1.346",
     "typescript": "7.0.2",
     "vitepress": "^1.6.4"
+  },
+  "overrides": {
+    "vite": "^6.4.4"
   }
 }
