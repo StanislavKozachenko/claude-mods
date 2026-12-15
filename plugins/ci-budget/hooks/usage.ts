@@ -8,10 +8,12 @@ export type Remote = { owner: string; name: string }
 /**
  * `git@github.com:o/r.git`, `https://github.com/o/r`, `ssh://git@github.com/o/r.git`,
  * and SSH over the HTTPS port, `ssh://git@ssh.github.com:443/o/r.git`. The host
- * is github.com or under it: `notgithub.com` is another site.
+ * is github.com or under it: `notgithub.com` is another site. An SSH host alias
+ * of `~/.ssh/config`, as a second account is usually set up, is read in the
+ * `host:path` form only: `git@github.com-work:o/r.git`.
  */
 export function parseRemote(url: string): Remote | undefined {
-  const match = url.trim().match(/(?:^|[/@.])github\.com(?::\d+)?[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i)
+  const match = url.trim().match(/(?:^|[/@.])github\.com(?:(?::\d+)?[:/]+|-[\w-]+:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i)
   return match ? { owner: match[1]!, name: match[2]! } : undefined
 }
 
