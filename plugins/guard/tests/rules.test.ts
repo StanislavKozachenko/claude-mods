@@ -261,6 +261,51 @@ describe('secret files', () => {
     expect(ruleOf('docker compose --env-file .env up')).toBeUndefined()
   })
 
+  test('a pattern, a script or a filter that looks like one is not a file', async () => {
+    for (const command of [
+      'jq .key package.json',
+      "jq -r '.data.key' config.json",
+      'yq .tls.key values.yaml',
+      'grep -rn "\\.env" src',
+      'grep .env README.md',
+      "grep -E '\\.pem|\\.key' -r .",
+      'find . -name "*.md" | xargs grep -l .env',
+      'rg id_rsa docs',
+      "sed -n '/id_rsa/p' notes.txt",
+      'awk /.pem/ list.txt',
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, undefined])
+    }
+  })
+
+  test('the file after it still is, and every argument when an option gives the pattern', async () => {
+    for (const command of [
+      'grep KEY .env',
+      'grep .env .env.local',
+      'grep -A 3 KEY .env',
+      'grep -e KEY .env',
+      'grep -rne KEY .env',
+      'grep --regexp=KEY .env',
+      'grep -f patterns.txt .env',
+      'grep -- KEY .env',
+      'grep KEY < .env',
+      'grep < .env KEY',
+      'rg -e KEY .env',
+      'jq . .env',
+      'jq .key .env',
+      'jq -f filter.jq .env',
+      'jq --from-file filter.jq certs/server.pem',
+      'jq -n --rawfile s .env $s',
+      'sed -n p .env',
+      'sed -ne p .env',
+      'sed -i s/a/b/ .env',
+      'awk -f print.awk .env',
+      "awk '{print}' .env",
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, 'secret-file'])
+    }
+  })
+
   test('allowPaths and protectPaths', async () => {
     const { policy: custom } = buildPolicy({ allowPaths: ['test/fixtures/**'], protectPaths: ['migrations/**', '*.lock'] })
     expect(checkPath('/repo/test/fixtures/.env', custom)).toBeUndefined()
