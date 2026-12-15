@@ -43,7 +43,9 @@ type Gh = { ok: true; data: unknown } | { ok: false; stderr: string }
 /** Finished runs' minutes by run id, per repo and month: a finished run never changes. */
 type RunCache = Record<string, { minutes: Record<string, number>; quotaMinutes: number }>
 
+/** The highest warnAt level already announced, and the month it was announced in. */
 let warnedAt = 0
+let warnedPeriod = ''
 /** The share of the included minutes from which the status line shows it. */
 let statusFrom = 50
 let stopWatch: (() => void) | undefined
@@ -225,6 +227,11 @@ async function measure($: EngineInterface, options: Options): Promise<CiBudgetSn
 
 async function warnOnThreshold($: EngineInterface, measured: CiBudgetSnapshot, options: Options) {
   if (measured.percent === undefined) return
+  // The included minutes start over each month, and so do the warnings
+  if (measured.period !== warnedPeriod) {
+    warnedPeriod = measured.period
+    warnedAt = 0
+  }
   const crossed = options.warnAt.filter(level => measured.percent! >= level && level > warnedAt).at(-1)
   if (crossed === undefined) return
   warnedAt = crossed
