@@ -287,6 +287,20 @@ export function substitutedAt(segment: Segment, index: number): Segment[] {
   return READS.get(segment)?.get(index) ?? []
 }
 
+/** The commands of each `$(…)` and backtick body in a command's words, by the word that holds it. */
+const OUTPUTS = new WeakMap<Segment, Map<number, Segment[]>>()
+
+/** The commands whose output is in the word at `index`: those of `"$(curl …)"`; none for a word without one. */
+export function outputAt(segment: Segment, index: number): Segment[] {
+  return OUTPUTS.get(segment)?.get(index) ?? []
+}
+
+const keep = (into: WeakMap<Segment, Map<number, Segment[]>>, segment: Segment, inner: Segment[]) => {
+  const byWord = into.get(segment) ?? new Map<number, Segment[]>()
+  byWord.set(segment.words.length, [...(byWord.get(segment.words.length) ?? []), ...inner])
+  into.set(segment, byWord)
+}
+
 /**
  * Splits a Bash command line into simple commands and their words, the way
  * Bash quotes: separators (`;`, `&&`, `||`, `|`, `&`, newlines, parentheses)
@@ -332,6 +346,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
   const substitute = (from: number) => {
     const inner = parseFrom(src, from, true)
     segments.push(...inner.segments)
+    keep(OUTPUTS, current, inner.segments)
     word += '$(…)'
     hasWord = true
     return inner.end
@@ -341,7 +356,9 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
     let j = from
     let body = ''
     for (; j < src.length && src[j] !== '`'; j++) body += src[j] === '\\' && j + 1 < src.length ? src[++j] : src[j]
-    segments.push(...parseBash(body))
+    const inner = parseBash(body)
+    segments.push(...inner)
+    keep(OUTPUTS, current, inner)
     word += '$(…)'
     hasWord = true
     return j
@@ -408,11 +425,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
       // `<(…)` and `>(…)`: a command line of its own, standing in the word as the file it is read from
       const inner = parseFrom(src, i + 2, true)
       segments.push(...inner.segments)
-      if (c === '<') {
-        const reads = READS.get(current) ?? new Map<number, Segment[]>()
-        reads.set(current.words.length, [...(reads.get(current.words.length) ?? []), ...inner.segments])
-        READS.set(current, reads)
-      }
+      if (c === '<') keep(READS, current, inner.segments)
       word += `${c}(…)`
       hasWord = true
       i = inner.end
@@ -656,30 +669,59 @@ function scriptWord(name: string, words: readonly string[]): number {
 }
 
 /**
+ * The commands whose output is the whole script a shell is handed:
+ * `bash -c "$(…)"`, `eval "$(…)"`, `sh <<< "$(…)"`. A script that only has
+ * one in it (`bash -c "echo $(…)"`) is text of its own.
+ */
+function scriptOutput(segment: Segment, name: string, words: readonly string[]): Segment[] {
+  const isOutput = (word: string | undefined) => word?.trim() === '$(…)'
+  const inner = name === 'eval' ? undefined : innerScript(words)
+  const at =
+    name === 'eval'
+      ? words.length === 2 && isOutput(words[1])
+        ? 1
+        : -1
+      : inner !== undefined
+        ? isOutput(inner)
+          ? words.indexOf(inner)
+          : -1
+        : words.findIndex((word, i) => words[i - 1] === '<<<' && isOutput(word))
+
+  return at < 0 ? [] : outputAt(segment, at + segment.words.length - words.length)
+}
+
+/**
  * A shell that runs what a download prints: fed through a pipe (`curl … | sh`,
- * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`), or as a
+ * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`), as a
  * process substitution in place of its script or its input (`bash <(curl …)`,
- * `sh < <(curl …)`, `source <(curl …)`). A shell given its script
- * (`sh -c '…'`, `bash build.sh <(curl …)`) does not run what it reads.
+ * `sh < <(curl …)`, `source <(curl …)`), or as the script itself
+ * (`bash -c "$(curl …)"`, `eval "$(curl …)"`). A shell given a script of its
+ * own (`sh -c '…'`, `bash build.sh <(curl …)`) does not run what it reads.
  */
 function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefined {
   const name = basename(words[0] ?? '')
   const isSourced = name === 'source' || name === '.'
-  if ((!SHELLS.has(name) && name !== 'fish' && !isSourced) || innerScript(words) !== undefined) return undefined
+  if (!SHELLS.has(name) && name !== 'fish' && name !== 'eval' && !isSourced) return undefined
+
+  const run = (download: Segment, subject: string): Verdict => ({
+    rule: 'pipe-to-shell',
+    subject,
+    reason: 'it runs a downloaded script without review',
+    hint: 'Download the script to a file, show it to the user, and run it only after they agree.',
+  })
+
+  const handed = scriptOutput(segment, name, words).find(isDownload)
+  if (handed) return run(handed, words.join(' ').replace('$(…)', `$(${handed.words.join(' ')})`))
+  if (name === 'eval' || innerScript(words) !== undefined) return undefined
 
   const script = scriptWord(name, words)
   const read = script < 0 ? [] : substitutedAt(segment, script + segment.words.length - words.length)
   const substituted = words[script]?.startsWith('<(…)') ? read.find(isDownload) : undefined
-  const piped = isSourced ? undefined : pipedFrom(segment).find(isDownload)
-  const download = substituted ?? piped
-  if (download === undefined) return undefined
+  if (substituted) return run(substituted, `${words[0]} <(${substituted.words.join(' ')})`)
 
-  return {
-    rule: 'pipe-to-shell',
-    subject: substituted ? `${words[0]} <(${download.words.join(' ')})` : `${download.words.join(' ')} | ${words.join(' ')}`,
-    reason: 'it runs a downloaded script without review',
-    hint: 'Download the script to a file, show it to the user, and run it only after they agree.',
-  }
+  const piped = isSourced ? undefined : pipedFrom(segment).find(isDownload)
+
+  return piped ? run(piped, `${piped.words.join(' ')} | ${words.join(' ')}`) : undefined
 }
 
 function checkWhole(command: string): Verdict | undefined {
