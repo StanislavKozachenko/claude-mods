@@ -232,3 +232,29 @@ test('a dry-run push and a commit message that mentions a push start no watch', 
   expect(asked.filter(path => path.includes('/actions/runs?'))).toEqual([])
   expect(statuses.at(-1)).toBeUndefined()
 })
+
+test('a session that runs into the next month warns again there', async ($, on) => {
+  const billing = { stdout: usage(1_700) }
+  const { clock } = engine(on, { ...BILLED, 'organizations/acme/settings/billing/usage': billing })
+  const toasts: string[] = []
+  on('ui.toast', (_$, e) => {
+    toasts.push(e.text)
+    return { value: undefined } as never
+  })
+
+  await $.command.run(command('refresh'))
+  expect(toasts).toEqual(['ci-budget: acme has used 85% of its included Actions minutes this month'])
+  await $.command.run(command('refresh'))
+  expect(toasts).toHaveLength(1)
+
+  // November: the count starts over, and reaches the level again
+  await clock.advance(31 * 24 * 60 * 60_000)
+  const november = (minutes: number) => ({ usageItems: usage(minutes).usageItems.map(item => ({ ...item, date: '2026-11-03T00:00:00Z' })) })
+  billing.stdout = november(200)
+  expect((await $.command.run(command('refresh'))).text).toContain('2026-11')
+  expect(toasts).toHaveLength(1)
+  billing.stdout = november(1_800)
+  await $.command.run(command('refresh'))
+  expect(toasts.at(-1)).toBe('ci-budget: acme has used 90% of its included Actions minutes this month')
+  expect(toasts).toHaveLength(2)
+})
