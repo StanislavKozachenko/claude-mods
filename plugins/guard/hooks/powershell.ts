@@ -2,7 +2,7 @@
 // syntax: cmdlets and their aliases, case-insensitive parameters that may be
 // abbreviated, `-Name:value`. Pure functions, like rules.ts.
 
-import { checkDestructive, checkPath, isDangerousTarget, splitCommand } from './rules'
+import { checkDestructive, checkWord, isDangerousTarget, splitCommand } from './rules'
 import type { Policy, Verdict } from './rules'
 
 const REMOVE = new Set(['remove-item', 'rm', 'del', 'erase', 'rd', 'rmdir', 'ri'])
@@ -169,7 +169,7 @@ export function checkPowerShell(command: string, policy: Policy): Verdict | unde
     if (policy.secrets || policy.protect.length > 0) {
       const candidates = [...touchedPaths(name, args), ...redirectTargets(args), ...(name === 'git' && args[0] === 'add' ? args.slice(1).filter(a => !a.startsWith('-')) : [])]
       for (const path of candidates) {
-        const verdict = checkPath(path, policy)
+        const verdict = checkWord(path, policy)
         if (verdict) return { ...verdict, subject: words.join(' ') }
       }
     }
