@@ -237,6 +237,33 @@ describe('secret-named values', () => {
     expect(redacted.hits).toEqual({ 'secret-value': 4 })
   })
 
+  test('a long line dense in dashes is read once, with or without a secret word', async () => {
+    // 60 000 characters a line: read once it is milliseconds; tried from each `-` it was seconds
+    const dashes = 'a-'.repeat(30_000)
+    const numbers = '1-'.repeat(30_000)
+    const path = 'l-1.2-3.4c-.5-.2-1.1.3-1.4'.repeat(2_300)
+    const lines = [`${dashes}password`, `${numbers}secret`, `${'-'.repeat(60_000)}token`, `password${dashes}`, `${dashes} token: x`, path]
+    const startedAt = performance.now()
+    for (const line of lines) expect(redactText(line, rules, allow).text === line).toBe(true)
+
+    const found = redactText(`${dashes}password=hunter2hunter2\n${dashes}password: hunter2hunter2\n${dashes}://app:hunter2hunter2@db`, rules, allow)
+    expect(found.text === `${dashes}password=[redacted:secret-value]\n${dashes}password: [redacted:secret-value]\n${dashes}://app:[redacted:url-password]@db`).toBe(true)
+    expect(performance.now() - startedAt).toBeLessThan(1_000)
+  })
+
+  test('a grep context line of a file with dashes in its name', async () => {
+    const cases: [string, string][] = [
+      ['docker-compose.yml-      - DB_PASSWORD=hunter2hunter2', 'docker-compose.yml-      - DB_PASSWORD=[redacted:secret-value]'],
+      ['my-app.env-export API_KEY=abcdef123456', 'my-app.env-export API_KEY=[redacted:secret-value]'],
+      ['my-app.env-API_KEY=abcdef123456', 'my-app.env-API_KEY=[redacted:secret-value]'],
+      ['conf/my-app.env-12-API_KEY=abcdef123456', 'conf/my-app.env-12-API_KEY=[redacted:secret-value]'],
+      ['my-app/values.yaml-  password: hunter2hunter2', 'my-app/values.yaml-  password: [redacted:secret-value]'],
+      ['conf/my-app.env-12-MAX_TOKENS=4096000', 'conf/my-app.env-12-MAX_TOKENS=4096000'],
+      ['db-1.postgres://app:hunter2hunter2@db', 'db-1.postgres://app:[redacted:url-password]@db'],
+    ]
+    for (const [input, output] of cases) expect(clean(input)).toBe(output)
+  })
+
   test('generic: false keeps only known formats', async () => {
     const { rules: strict, allow: none } = buildRules({ generic: false })
     expect(redactText('DB_PASSWORD=hunter2-is-not-real', strict, none).text).toBe('DB_PASSWORD=hunter2-is-not-real')
