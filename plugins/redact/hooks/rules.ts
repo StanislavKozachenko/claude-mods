@@ -28,11 +28,21 @@ const SECRET_NAME = named(NAME_WORD)
 const SECRET_KEY = named(KEY_WORD)
 
 /**
+ * The `-` a line prefix may end at, among the many a line can hold: one a name
+ * cannot follow at once (`compose.yml-  - KEY=…`), one before `export` or
+ * `set`, or the first of its run of name characters. A name after a later `-`
+ * of the run is the tail of the name after the first, with the same value, so
+ * nothing more is found there; trying each made a long run with a secret word
+ * in it quadratic, as every try reads the run to its end.
+ */
+const PREFIX_DASH = String.raw`-(?:(?![A-Za-z0-9_.-])|(?=(?:export|set)[ \t])|(?<=(?:^|[^A-Za-z0-9_.-])[A-Za-z0-9_.]*-))`
+
+/**
  * What a tool puts before a file's line: a line number (Read, `cat -n`:
  * `     2→`, `2\t`) or a path with or without one (Grep, `grep -rn`:
  * `.env:2:`, `C:\app\.env-3-` on a context line, `.env:`).
  */
-const LINE_PREFIX = String.raw`(?:[ \t]*\d+(?:\t|→|:)|(?:[A-Za-z]:)?[^\s:]*?(?:[:-]\d+)?[:-])?`
+const LINE_PREFIX = String.raw`(?:[ \t]*\d+(?:\t|→|:)|(?:[A-Za-z]:)?[^\s:]*?(?:[:-]\d+)?(?::|${PREFIX_DASH}))?`
 
 /** Well-known formats: precise enough to redact wherever they appear. */
 export const FORMAT_RULES: Rule[] = [
@@ -50,8 +60,10 @@ export const FORMAT_RULES: Rule[] = [
   { kind: 'pypi-token', pattern: /\bpypi-[A-Za-z0-9_-]{50,}/g },
   { kind: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
   // `postgres://app:pw@db`, and with no user name, as Redis writes it: `redis://:pw@cache:6379`.
-  // A user name a rule above replaced is one whole placeholder, never split at its `:`
-  { kind: 'url-password', pattern: /(?<pre>\b[a-z][a-z0-9+.-]*:\/\/(?:\[redacted:[a-z-]+\]|(?!\[redacted:)[^\s:/@])*:)(?<secret>[^\s@/]+)(?<post>@)/gi },
+  // A user name a rule above replaced is one whole placeholder, never split at its `:`.
+  // The scheme is read from the start of its run only: from each word in it, a long
+  // run of `a-b-c…` was read to its end once per word
+  { kind: 'url-password', pattern: /(?<pre>(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/(?:\[redacted:[a-z-]+\]|(?!\[redacted:)[^\s:/@])*:)(?<secret>[^\s@/]+)(?<post>@)/gi },
   { kind: 'auth-header', pattern: /(?<pre>\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+)(?<secret>[A-Za-z0-9._~+/=-]{12,})/gi },
   { kind: 'huggingface-token', pattern: /\bhf_[A-Za-z0-9]{30,}\b/g },
   { kind: 'digitalocean-token', pattern: /\bdo[opr]_v1_[a-f0-9]{64}\b/g },
