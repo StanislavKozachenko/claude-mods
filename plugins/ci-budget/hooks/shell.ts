@@ -37,9 +37,9 @@ type Segment = { words: string[]; heredocs: string[] }
  * and comments count outside quotes only; inside single quotes everything is
  * text, inside double quotes only `$(…)` and backticks run. Each `$(…)` and
  * backtick body is a command line of its own, its commands listed with the
- * rest, and stands in its word as `$(…)`. A heredoc's body is data, kept on
- * the command that reads it. Still a heuristic: no aliases, functions or
- * expansions.
+ * rest, and stands in its word as `$(…)`; a process substitution does the
+ * same as `<(…)` or `>(…)`. A heredoc's body is data, kept on the command
+ * that reads it. Still a heuristic: no aliases, functions or expansions.
  */
 function parseBash(command: string): Segment[] {
   return parseFrom(command, 0, false).segments
@@ -139,6 +139,13 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
       while (i + 1 < src.length && src[i + 1] !== '\n') i++
     } else if (c === ' ' || c === '\t' || c === '\r') {
       endWord()
+    } else if ((c === '<' || c === '>') && src[i + 1] === '(') {
+      // `<(…)` and `>(…)`: a command line of its own, standing in the word as the file it is read from
+      const inner = parseFrom(src, i + 2, true)
+      segments.push(...inner.segments)
+      word += `${c}(…)`
+      hasWord = true
+      i = inner.end
     } else if (c === '<' || c === '>' || (c === '&' && src[i + 1] === '>')) {
       // A redirection is a word of its own (`>`, `2>&`, `&>>`, `<<<`), its target the next word
       if (hasWord && !/^\d+$/.test(word)) endWord()

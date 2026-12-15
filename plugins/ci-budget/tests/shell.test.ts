@@ -51,6 +51,14 @@ describe('triggersOf', () => {
     expect(triggersOf('git -C ../other push --dry-run')).toEqual(NONE)
   })
 
+  test('a process substitution is part of its command, and a command line of its own', async () => {
+    // Cut at the parentheses, `push` was a command by itself and the push was missed
+    expect(triggersOf('git -C <(echo ../other) push')).toEqual({ ...PUSH, pushDir: '<(…)' })
+    expect(triggersOf('gh workflow run deploy.yml --json < <(jq -n "{}")')).toEqual(DISPATCH)
+    expect(triggersOf('diff <(git push 2>&1) expected.txt')).toEqual(PUSH)
+    expect(triggersOf('diff <(git log -1) <(echo "git push")')).toEqual(NONE)
+  })
+
   test('text that only mentions them is not a command', async () => {
     for (const command of [
       'git commit -m "docs: when to use gh workflow run"',
