@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [redact 0.3.3] - 2026-12-15
+
+### Changed
+
+- read a long line dense in dashes in linear time (#150)
+
+---
+
 ## [ci-budget 0.2.2] - 2026-12-15
 
 ### Fixed
