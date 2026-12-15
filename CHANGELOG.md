@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [guard 0.3.4] - 2026-12-15
+
+### Fixed
+
+- block a shell handed a download as its script (#164)
+- block a shell run on a download through a process substitution (#160)
+- block a shell pattern aimed at a secret file (#156)
+- do not take a grep pattern or a jq filter for a secret file (#152)
+
+---
+
 ## [notify 0.3.1] - 2026-12-11
 
 ### Fixed
