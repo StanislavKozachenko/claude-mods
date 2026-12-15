@@ -279,15 +279,23 @@ export function pipedFrom(segment: Segment): Segment[] {
   return sources
 }
 
+/** The commands of each `<(…)` a command is given, by the word that holds it. */
+const READS = new WeakMap<Segment, Map<number, Segment[]>>()
+
+/** The commands whose output the word at `index` stands for: those of `<(curl …)`; none for any other word. */
+export function substitutedAt(segment: Segment, index: number): Segment[] {
+  return READS.get(segment)?.get(index) ?? []
+}
+
 /**
  * Splits a Bash command line into simple commands and their words, the way
  * Bash quotes: separators (`;`, `&&`, `||`, `|`, `&`, newlines, parentheses)
  * and comments count outside quotes only; inside single quotes everything is
  * text, inside double quotes only `$(…)` and backticks run. Each `$(…)` and
  * backtick body is a command line of its own, its commands listed with the
- * rest, and stands in its word as `$(…)`. A heredoc's body is data, kept on
- * the command that reads it. Still a heuristic: no aliases, functions or
- * expansions.
+ * rest, and stands in its word as `$(…)`; a process substitution does the
+ * same as `<(…)` or `>(…)`. A heredoc's body is data, kept on the command
+ * that reads it. Still a heuristic: no aliases, functions or expansions.
  */
 export function parseBash(command: string): Segment[] {
   return parseFrom(command, 0, false).segments
@@ -396,6 +404,18 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
       while (i + 1 < src.length && src[i + 1] !== '\n') i++
     } else if (c === ' ' || c === '\t' || c === '\r') {
       endWord()
+    } else if ((c === '<' || c === '>') && src[i + 1] === '(') {
+      // `<(…)` and `>(…)`: a command line of its own, standing in the word as the file it is read from
+      const inner = parseFrom(src, i + 2, true)
+      segments.push(...inner.segments)
+      if (c === '<') {
+        const reads = READS.get(current) ?? new Map<number, Segment[]>()
+        reads.set(current.words.length, [...(reads.get(current.words.length) ?? []), ...inner.segments])
+        READS.set(current, reads)
+      }
+      word += `${c}(…)`
+      hasWord = true
+      i = inner.end
     } else if (c === '<' || c === '>' || (c === '&' && src[i + 1] === '>')) {
       // A redirection is a word of its own (`>`, `2>&`, `&>>`, `<<<`), its target the next word
       if (hasWord && !/^\d+$/.test(word)) endWord()
@@ -607,21 +627,56 @@ export function checkDestructive(words: string[], rmMode: RmMode): Verdict | und
   return undefined
 }
 
+const isDownload = (segment: Segment) => DOWNLOADERS.has(basename(stripPrefixes(segment.words)[0] ?? ''))
+
+/** A shell's options that take a value in the next word. */
+const SHELL_VALUED = /^[-+][A-Za-z]*[oO]$|^--(?:rcfile|init-file)$/
+
 /**
- * A shell that reads its script from a pipe a download feeds: `curl … | sh`,
- * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`. A shell
- * given its script (`sh -c '…'`) does not run what it reads.
+ * The word a shell takes its script from, as an index into the command's
+ * words: the file it is given (`bash install.sh`, `bash <(…)`), else what
+ * its input is redirected from (`sh < <(…)`); for `source` and `.`, the file.
+ * -1 when it reads a pipe or the terminal.
+ */
+function scriptWord(name: string, words: readonly string[]): number {
+  if (name === 'source' || name === '.') return words.length > 1 ? 1 : -1
+
+  let i = 1
+  for (; i < words.length; i++) {
+    const word = words[i]!
+    if (REDIRECT.test(word)) i++
+    else if (word === '--') return i + 1 < words.length ? i + 1 : -1
+    else if (SHELL_VALUED.test(word)) i++
+    // `-s` reads the script from the input, whatever follows
+    else if (/^-[A-Za-z]*s[A-Za-z]*$/.test(word)) break
+    else if (!/^[-+]/.test(word)) return i
+  }
+
+  return words.findIndex((word, at) => at > 0 && /^0?<$/.test(words[at - 1]!))
+}
+
+/**
+ * A shell that runs what a download prints: fed through a pipe (`curl … | sh`,
+ * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`), or as a
+ * process substitution in place of its script or its input (`bash <(curl …)`,
+ * `sh < <(curl …)`, `source <(curl …)`). A shell given its script
+ * (`sh -c '…'`, `bash build.sh <(curl …)`) does not run what it reads.
  */
 function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefined {
   const name = basename(words[0] ?? '')
-  if ((!SHELLS.has(name) && name !== 'fish') || innerScript(words) !== undefined) return undefined
+  const isSourced = name === 'source' || name === '.'
+  if ((!SHELLS.has(name) && name !== 'fish' && !isSourced) || innerScript(words) !== undefined) return undefined
 
-  const download = pipedFrom(segment).find(source => DOWNLOADERS.has(basename(stripPrefixes(source.words)[0] ?? '')))
+  const script = scriptWord(name, words)
+  const read = script < 0 ? [] : substitutedAt(segment, script + segment.words.length - words.length)
+  const substituted = words[script]?.startsWith('<(…)') ? read.find(isDownload) : undefined
+  const piped = isSourced ? undefined : pipedFrom(segment).find(isDownload)
+  const download = substituted ?? piped
   if (download === undefined) return undefined
 
   return {
     rule: 'pipe-to-shell',
-    subject: `${download.words.join(' ')} | ${words.join(' ')}`,
+    subject: substituted ? `${words[0]} <(${download.words.join(' ')})` : `${download.words.join(' ')} | ${words.join(' ')}`,
     reason: 'it runs a downloaded script without review',
     hint: 'Download the script to a file, show it to the user, and run it only after they agree.',
   }
