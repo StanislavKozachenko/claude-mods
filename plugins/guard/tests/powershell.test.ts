@@ -87,6 +87,13 @@ describe('secret files', () => {
     }
   })
 
+  test('a wildcard aimed at one names it, a wide one does not', async () => {
+    expect(ruleOf('Get-Content .env*')).toBe('secret-file')
+    expect(ruleOf('gc -Path .\\config\\.en?')).toBe('secret-file')
+    expect(ruleOf('Get-Content *.md')).toBeUndefined()
+    expect(ruleOf('gc README*')).toBeUndefined()
+  })
+
   test('templates and destinations pass', async () => {
     expect(ruleOf('Copy-Item .env.example .env')).toBeUndefined()
     expect(ruleOf('Copy-Item -Path .env.example -Destination .env')).toBeUndefined()

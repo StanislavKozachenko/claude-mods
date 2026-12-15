@@ -1,5 +1,7 @@
 // The guard's rules as pure functions: no `$`, so tests call them directly.
 
+import { expandBraces, globPieces, isAimedAt } from './patterns'
+
 export type Verdict = {
   /** The rule that fired, as /guard lists it. */
   rule: string
@@ -152,6 +154,53 @@ export function checkPath(path: string, policy: Policy): Verdict | undefined {
       subject: path,
       reason: `it matches the protected path ${protectedBy.source}`,
       hint: 'Leave this file alone, or ask the user to change it.',
+    }
+  }
+
+  return undefined
+}
+
+const SECRET_PIECES = SECRET_GLOBS.map(glob => ({ glob, pieces: globPieces(glob) }))
+
+/**
+ * Checks a word of a command line that names files: a path, or a shell
+ * pattern the shell expands before the program sees it. `cat .env*` reads
+ * `.env`, and so do `.en?`, `.en[v]` and `.en{v,}`; a pattern is refused when
+ * it is aimed at a secret file or a protected path (isAimedAt), not when it
+ * is merely wide enough to reach one (`cat *`).
+ */
+export function checkWord(word: string, policy: Policy): Verdict | undefined {
+  const spelled = checkPath(word, policy)
+  if (spelled || !/[*?[{]/.test(word)) return spelled
+
+  for (const name of expandBraces(word)) {
+    const expanded = name === word ? undefined : checkPath(name, policy)
+    if (expanded) return { ...expanded, subject: word }
+
+    const p = normalize(name)
+    if (!/[*?[]/.test(name) || policy.allow.some(pattern => pattern.test(p))) continue
+
+    const secret =
+      policy.secrets && !EXCEPTIONS.some(pattern => pattern.test(p))
+        ? SECRET_PIECES.find(({ pieces }) => isAimedAt(p, pieces))
+        : undefined
+    if (secret) {
+      return {
+        rule: 'secret-file',
+        subject: word,
+        reason: `the pattern ${word} takes in a secret file (${secret.glob})`,
+        hint: 'Name the files you need one by one; work from an example file such as .env.example, or ask the user for the value you need.',
+      }
+    }
+
+    const protectedBy = policy.protect.find(({ source }) => isAimedAt(p, globPieces(source)))
+    if (protectedBy) {
+      return {
+        rule: 'protected-path',
+        subject: word,
+        reason: `the pattern ${word} takes in the protected path ${protectedBy.source}`,
+        hint: 'Leave these files alone, or ask the user to change them.',
+      }
     }
   }
 
@@ -677,7 +726,8 @@ function checkSecretMentions(words: string[], policy: Policy): Verdict | undefin
   const script = scriptIndex(name, args)
 
   for (let i = 0; i < args.length; i++) {
-    if (i === destination || i === script) continue
+    // `rsync --exclude '.env*'` names the files to keep them out
+    if (i === destination || i === script || /^--exclude(-dir)?$/.test(args[i - 1] ?? '')) continue
     const arg = args[i]!
     const isRedirect = REDIRECT.test(arg)
     const target = isRedirect ? args[i + 1] : arg.replace(/^\d*(>>?|<)&?/, '')
@@ -689,7 +739,7 @@ function checkSecretMentions(words: string[], policy: Policy): Verdict | undefin
     // curl --data-urlencode name@.env sends the file as the field `name`
     const field = name === 'curl' ? /^[^=@/]*@(.+)$/.exec(value)?.[1] : undefined
     for (const file of field === undefined ? [fileOf(value)] : [fileOf(value), field]) {
-      const verdict = checkPath(file, policy)
+      const verdict = checkWord(file, policy)
       if (verdict) return { ...verdict, subject: words.join(' ') }
     }
   }
