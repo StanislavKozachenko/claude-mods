@@ -28,6 +28,17 @@ describe('formatTokens', () => {
     expect(formatTokens(200_000)).toBe('200k')
     expect(formatTokens(1_000_000)).toBe('1M')
   })
+
+  test('a value that rounds up to the next unit reads in that unit', async () => {
+    expect(formatTokens(999_499)).toBe('999k')
+    expect(formatTokens(999_500)).toBe('1M')
+    expect(formatTokens(999_600)).toBe('1M')
+    expect(formatTokens(9_949)).toBe('9.9k')
+    expect(formatTokens(9_960)).toBe('10k')
+    expect(formatTokens(999)).toBe('999')
+    expect(formatTokens(999.6)).toBe('1k')
+    expect(formatTokens(1_960_000)).toBe('2M')
+  })
 })
 
 describe('allocate', () => {

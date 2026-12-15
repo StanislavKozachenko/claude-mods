@@ -19,11 +19,14 @@ export const GLYPH: Record<SnapshotCategory['kind'], string> = {
   deferred: '',
 }
 
-/** `950`, `12.3k`, `124k`, `1.2M`: short enough for a band. */
+/**
+ * `950`, `12.3k`, `124k`, `1.2M`: short enough for a band. The unit is the
+ * one the rounded value reads in, so 999 600 is `1M`, not `1000k`.
+ */
 export function formatTokens(tokens: number): string {
-  if (tokens < 1000) return String(Math.round(tokens))
-  if (tokens < 10_000) return `${(tokens / 1000).toFixed(1).replace(/\.0$/, '')}k`
-  if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}k`
+  if (tokens < 999.5) return String(Math.round(tokens))
+  if (tokens < 9_950) return `${(tokens / 1000).toFixed(1).replace(/\.0$/, '')}k`
+  if (tokens < 999_500) return `${Math.round(tokens / 1000)}k`
   return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
 }
 
