@@ -620,16 +620,66 @@ function attachedValue(name: string, arg: string): string | undefined {
   return at < 0 || at === arg.length - 1 ? undefined : arg.slice(at + 1)
 }
 
+const SEARCH = { short: 'ef', long: ['--regexp', '--file'] }
+const FILTER = { short: 'f', long: ['--from-file'] }
+
+/**
+ * Programs whose first plain argument is what they run, not a file they
+ * read: a pattern, a script, a filter. With the options that give it
+ * another way (`grep -e`, `sed -f`, `jq --from-file`), every plain argument
+ * is a file.
+ */
+const SCRIPT_FIRST: Record<string, { short: string; long: string[] }> = {
+  grep: SEARCH,
+  egrep: SEARCH,
+  fgrep: SEARCH,
+  rg: SEARCH,
+  ag: { short: '', long: [] },
+  sed: { short: 'ef', long: ['--expression', '--file'] },
+  awk: { short: 'ef', long: ['--file', '--source'] },
+  jq: FILTER,
+  yq: FILTER,
+}
+
+const REDIRECT = /^(?:\d*|&)(?:>>?\|?|<)&?$/
+
+/**
+ * Where a program's pattern, script or filter stands among its arguments:
+ * `.key` in `jq .key package.json`, `\.env` in `grep -rn "\.env" src`; -1
+ * when it has none. An option's value before it (`grep -A 3 TODO src`) is
+ * taken for it, which leaves the real one checked as a file, as before.
+ */
+function scriptIndex(name: string, args: readonly string[]): number {
+  const given = Object.hasOwn(SCRIPT_FIRST, name) ? SCRIPT_FIRST[name] : undefined
+  if (given === undefined) return -1
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === '--') return i + 1 < args.length ? i + 1 : -1
+    if (REDIRECT.test(arg)) i++
+    else if (arg.startsWith('--')) {
+      if (given.long.some(option => arg === option || arg.startsWith(`${option}=`))) return -1
+    } else if (/^-./.test(arg)) {
+      if ([...arg.slice(1)].some(flag => given.short.includes(flag))) return -1
+    } else if (!/^\d*(>>?|<)/.test(arg)) {
+      return i
+    }
+  }
+
+  return -1
+}
+
 function checkSecretMentions(words: string[], policy: Policy): Verdict | undefined {
   const [program = '', ...args] = words
   const name = basename(program)
   const isGitAdd = name === 'git' && args.includes('add')
   const destination = COPIERS.has(name) ? args.findLastIndex(arg => !arg.startsWith('-')) : -1
+  const script = scriptIndex(name, args)
 
   for (let i = 0; i < args.length; i++) {
-    if (i === destination) continue
+    if (i === destination || i === script) continue
     const arg = args[i]!
-    const isRedirect = /^(?:\d*|&)(?:>>?\|?|<)&?$/.test(arg)
+    const isRedirect = REDIRECT.test(arg)
     const target = isRedirect ? args[i + 1] : arg.replace(/^\d*(>>?|<)&?/, '')
 
     if (!isRedirect && !/^\d*(>>?|<)/.test(arg) && !FILE_TOUCHERS.has(name) && !isGitAdd) continue
