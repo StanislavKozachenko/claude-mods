@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [ci-budget 0.2.2] - 2026-12-15
+
+### Fixed
+
+- read a process substitution as part of its command (#162)
+- watch the repo and commit a push from another folder sends (#158)
+- warn again when a new month reaches a warnAt level (#154)
+- count a runner as macOS or Windows only by a label that names it (#148)
+- recognise a GitHub remote behind an SSH host alias (#146)
+
+---
+
 ## [guard 0.3.4] - 2026-12-15
 
 ### Fixed
