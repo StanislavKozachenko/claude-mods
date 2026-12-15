@@ -104,11 +104,17 @@ export function jobMinutes(job: Job): { runner: string; minutes: number; quotaMi
   return { runner, minutes, quotaMinutes: minutes * multiplier(runner) }
 }
 
+/**
+ * The system a job ran on, from its labels. GitHub's own name it first
+ * (`macos-14`, `macos-latest-xlarge`, `windows-2025`); a label that only
+ * contains the word (`machine-learning`, `linux-windows-builder`) does not.
+ */
 export function runnerOf(labels: readonly string[]): string {
-  const joined = labels.join(' ').toLowerCase()
-  if (joined.includes('self-hosted')) return 'self-hosted'
-  if (joined.includes('mac')) return 'macOS'
-  if (joined.includes('windows')) return 'Windows'
+  const lower = labels.map(label => label.toLowerCase())
+  const isOn = (system: string) => lower.some(label => label === system || label.startsWith(`${system}-`))
+  if (lower.includes('self-hosted')) return 'self-hosted'
+  if (isOn('macos')) return 'macOS'
+  if (isOn('windows')) return 'Windows'
   return 'Linux'
 }
 
