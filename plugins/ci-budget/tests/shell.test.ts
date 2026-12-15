@@ -11,7 +11,6 @@ describe('triggersOf', () => {
     for (const command of [
       'git push',
       'git push -u origin feat/x',
-      'git -C ../other push origin main',
       'git -c push.default=current push',
       'npm test && git push',
       'git add -A; git commit -m wip; git push --force-with-lease',
@@ -39,6 +38,17 @@ describe('triggersOf', () => {
       expect([command, triggersOf(command)]).toEqual([command, DISPATCH])
     }
     expect(triggersOf('git push && gh workflow run deploy.yml')).toEqual({ isDispatch: true, isPush: true })
+  })
+
+  test('a push from another folder names it', async () => {
+    expect(triggersOf('git -C ../other push origin main')).toEqual({ ...PUSH, pushDir: '../other' })
+    expect(triggersOf('git -c push.default=current -C /srv/app push')).toEqual({ ...PUSH, pushDir: '/srv/app' })
+    expect(triggersOf('git -C libs -C ui push')).toEqual({ ...PUSH, pushDir: 'libs/ui' })
+    expect(triggersOf('git -C libs -C /srv/app push')).toEqual({ ...PUSH, pushDir: '/srv/app' })
+    expect(triggersOf('npm test && bash -c "git -C ../other push"')).toEqual({ ...PUSH, pushDir: '../other' })
+    // The folder of a command that is not a push is not one
+    expect(triggersOf('git -C ../other status && git push')).toEqual(PUSH)
+    expect(triggersOf('git -C ../other push --dry-run')).toEqual(NONE)
   })
 
   test('text that only mentions them is not a command', async () => {

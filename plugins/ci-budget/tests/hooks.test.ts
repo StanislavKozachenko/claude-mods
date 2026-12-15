@@ -258,3 +258,30 @@ test('a session that runs into the next month warns again there', async ($, on) 
   expect(toasts.at(-1)).toBe('ci-budget: acme has used 90% of its included Actions minutes this month')
   expect(toasts).toHaveLength(2)
 })
+
+test('a push from another folder watches that folder\'s repo and commit', async ($, on) => {
+  const { asked, clock } = engine(on, {
+    ...BILLED,
+    'git -C ../site rev-parse HEAD': { stdout: 'def456\n' },
+    'git -C ../site remote get-url origin': { stdout: 'https://github.com/acme/site.git\n' },
+    'repos/acme/site/actions/runs?': { stdout: { workflow_runs: [] } },
+  })
+  await $.command.run(command('refresh'))
+  await $.tool.call({ tool: 'Bash', command: 'git -C ../site push origin main' })
+  await clock.advance(15_000)
+
+  expect(asked.filter(path => path.includes('/actions/runs?'))).toEqual(['repos/acme/site/actions/runs?head_sha=def456&per_page=30'])
+})
+
+test('and starts no watch when that folder has no GitHub remote', async ($, on) => {
+  const { asked, clock } = engine(on, {
+    ...BILLED,
+    'git -C ../notes rev-parse HEAD': { stdout: 'fff000\n' },
+    'git -C ../notes remote get-url origin': { stdout: 'git@gitlab.com:me/notes.git\n' },
+  })
+  await $.command.run(command('refresh'))
+  await $.tool.call({ tool: 'Bash', command: 'git -C ../notes push' })
+  await clock.advance(15_000)
+
+  expect(asked.filter(path => path.includes('/actions/runs?'))).toEqual([])
+})

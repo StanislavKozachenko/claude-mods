@@ -67,6 +67,13 @@ async function git($: EngineInterface, argv: string[]): Promise<string | undefin
   return ran && ran.exitCode === 0 ? ran.stdout.trim() : undefined
 }
 
+/** `owner/name` of the GitHub repo a folder pushes to, if it has one. */
+async function repoAt($: EngineInterface, dir: string): Promise<string | undefined> {
+  const url = await git($, ['-C', dir, 'remote', 'get-url', 'origin'])
+  const remote = url === undefined ? undefined : parseRemote(url)
+  return remote ? `${remote.owner}/${remote.name}` : undefined
+}
+
 /** The current repo's finished runs this month, their jobs read once and kept. */
 async function estimateRepo($: EngineInterface, repo: string, since: string, periodLabel: string) {
   const key = `runs:${repo}:${periodLabel}`
@@ -397,7 +404,7 @@ export const register: Register = (on, raw) => {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const { isDispatch, isPush } = triggersOf(e.command)
+    const { isDispatch, isPush, pushDir } = triggersOf(e.command)
     if (!isDispatch && !isPush) return next(e)
 
     const measured = await read($, snapshot)
@@ -412,14 +419,15 @@ export const register: Register = (on, raw) => {
     if (ran.deny !== undefined || ran.isError === true) return ran
 
     const repo = measured?.repo
-    if (options.isWatchOn && repo) {
-      if (isPush) {
-        const sha = await git($, ['rev-parse', 'HEAD'])
-        if (sha) startWatch($, repo, `head_sha=${sha}`, 'git push', options)
-      } else {
-        const since = new Date(Date.now() - 60_000).toISOString().slice(0, 19)
-        startWatch($, repo, `event=workflow_dispatch&created=%3E%3D${since}`, 'gh workflow run', options)
-      }
+    if (options.isWatchOn && isPush) {
+      // `git -C ../other push` sends another folder's commit to another repo: both are read there
+      const where = pushDir === undefined ? [] : ['-C', pushDir]
+      const sha = await git($, [...where, 'rev-parse', 'HEAD'])
+      const pushed = pushDir === undefined ? repo : await repoAt($, pushDir)
+      if (sha && pushed) startWatch($, pushed, `head_sha=${sha}`, 'git push', options)
+    } else if (options.isWatchOn && repo) {
+      const since = new Date(Date.now() - 60_000).toISOString().slice(0, 19)
+      startWatch($, repo, `event=workflow_dispatch&created=%3E%3D${since}`, 'gh workflow run', options)
     }
 
     const warnFrom = options.warnAt[0]
