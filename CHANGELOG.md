@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [context-bar 0.2.1] - 2026-12-15
+
+### Fixed
+
+- show 1M, not 1000k, just below a million tokens (#144)
+
+---
+
 ## [redact 0.3.3] - 2026-12-15
 
 ### Changed
