@@ -254,6 +254,8 @@ export type Triggers = {
   isDispatch: boolean
   /** It runs a `git push` that sends something: not `--dry-run`. */
   isPush: boolean
+  /** The folder that push runs in when it names one: `../other` in `git -C ../other push`. */
+  pushDir?: string
 }
 
 /**
@@ -278,9 +280,17 @@ export function triggersOf(command: string, depth = 0): Triggers {
     }
     if (name === 'git' && !isHelp) {
       let i = 0
-      while (i < args.length && args[i]!.startsWith('-')) i += args[i] === '-C' || args[i] === '-c' ? 2 : 1
+      let dir: string | undefined
+      while (i < args.length && args[i]!.startsWith('-')) {
+        // Each `-C` is relative to the one before it, as git reads them
+        if (args[i] === '-C' && args[i + 1] !== undefined) dir = dir === undefined || /^(?:[\\/~]|[A-Za-z]:)/.test(args[i + 1]!) ? args[i + 1] : `${dir}/${args[i + 1]}`
+        i += args[i] === '-C' || args[i] === '-c' ? 2 : 1
+      }
       const rest = args.slice(i + 1)
-      if (args[i] === 'push' && !rest.includes('--dry-run') && !shortFlags(rest).includes('n')) found.isPush = true
+      if (args[i] === 'push' && !rest.includes('--dry-run') && !shortFlags(rest).includes('n')) {
+        if (!found.isPush && dir !== undefined) found.pushDir = dir
+        found.isPush = true
+      }
     }
 
     if (depth >= MAX_DEPTH) continue
@@ -289,6 +299,7 @@ export function triggersOf(command: string, depth = 0): Triggers {
     for (const script of scripts) {
       const nested = triggersOf(script, depth + 1)
       found.isDispatch ||= nested.isDispatch
+      if (!found.isPush && nested.pushDir !== undefined) found.pushDir = nested.pushDir
       found.isPush ||= nested.isPush
     }
   }
