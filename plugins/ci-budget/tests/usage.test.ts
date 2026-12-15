@@ -10,6 +10,7 @@ import {
   multiplier,
   parseRemote,
   period,
+  runnerOf,
   setupHint,
 } from '../hooks/usage'
 
@@ -85,6 +86,17 @@ describe('estimating from jobs', () => {
     expect(jobMinutes(job(['windows-latest'], 120))).toEqual({ runner: 'Windows', minutes: 2, quotaMinutes: 4 })
     expect(jobMinutes(job(['self-hosted', 'linux'], 600))).toEqual({ runner: 'self-hosted', minutes: 10, quotaMinutes: 0 })
     expect(jobMinutes({ ...job(['ubuntu-latest'], 0), completed_at: null })).toEqual({ runner: 'Linux', minutes: 0, quotaMinutes: 0 })
+  })
+
+  test('a label that only contains mac or windows is not that system', async () => {
+    expect(runnerOf(['machine-learning-8core'])).toBe('Linux')
+    expect(runnerOf(['ubuntu-22.04-mac-tools'])).toBe('Linux')
+    expect(runnerOf(['linux-windows-builder'])).toBe('Linux')
+    expect(runnerOf(['macos-latest-xlarge'])).toBe('macOS')
+    expect(runnerOf(['macOS'])).toBe('macOS')
+    expect(runnerOf(['Windows-2025'])).toBe('Windows')
+    expect(runnerOf(['self-hosted', 'macOS', 'ARM64'])).toBe('self-hosted')
+    expect(jobMinutes(job(['machine-learning-8core'], 60))).toEqual({ runner: 'Linux', minutes: 1, quotaMinutes: 1 })
   })
 
   test('fromJobs', async () => {
