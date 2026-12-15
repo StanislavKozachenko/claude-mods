@@ -38,6 +38,16 @@ describe('reading GitHub', () => {
     expect(parseRemote('https://github.company.example/o/r')).toBeUndefined()
   })
 
+  test('parseRemote reads a remote behind an SSH host alias', async () => {
+    expect(parseRemote('git@github.com-work:acme/backend.git')).toEqual({ owner: 'acme', name: 'backend' })
+    expect(parseRemote('github.com-second_account:o/r')).toEqual({ owner: 'o', name: 'r' })
+    // An alias is a name in ~/.ssh/config: a URL's host is a site of its own
+    expect(parseRemote('https://github.com-evil.example/o/r')).toBeUndefined()
+    expect(parseRemote('https://github.com-work/o/r')).toBeUndefined()
+    expect(parseRemote('git@github.com-evil.example:o/r.git')).toBeUndefined()
+    expect(parseRemote('git@notgithub.com-work:o/r.git')).toBeUndefined()
+  })
+
   test('period', async () => {
     expect(period(new Date('2026-10-05T12:00:00Z'))).toEqual({ label: '2026-10', year: 2026, month: 10, since: '2026-10-01' })
   })
