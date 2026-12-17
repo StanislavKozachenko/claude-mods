@@ -815,7 +815,7 @@ function scriptIndex(name: string, args: readonly string[]): number {
   return -1
 }
 
-function checkSecretMentions(words: string[], policy: Policy): Verdict | undefined {
+export function checkSecretMentions(words: string[], policy: Policy): Verdict | undefined {
   const [program = '', ...args] = words
   const name = basename(program)
   const isGitAdd = name === 'git' && args.includes('add')
