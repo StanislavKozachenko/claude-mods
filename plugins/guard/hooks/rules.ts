@@ -322,17 +322,27 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
   let word = ''
   let hasWord = false
   let depth = 0
+  // The word after `<<<` is the here-string's body — a shell reads it as
+  // script, just like a heredoc (see checkCommand).
+  let hereString = false
   // The command a `|` just ended, until the command that reads it is complete
   let source: Segment | undefined
   let ended: Segment | undefined
 
   const endWord = () => {
-    if (hasWord) current.words.push(word)
+    if (hasWord) {
+      current.words.push(word)
+      if (hereString) {
+        current.heredocs.push(word)
+        hereString = false
+      }
+    }
     word = ''
     hasWord = false
   }
   const endSegment = () => {
     endWord()
+    hereString = false
     ended = undefined
     if (current.words.length > 0) {
       segments.push(current)
@@ -440,7 +450,10 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
         op += src[i++]
       }
       i--
-      if (/(?:^|[^<])<<$/.test(op)) {
+      if (op === '<<<') {
+        current.words.push(op)
+        hereString = true
+      } else if (/(?:^|[^<])<<$/.test(op)) {
         // A heredoc: `<<EOF`, `<<-'EOF'`, `<< "EOF"`; its body starts after the next newline
         const isTabStripped = src[i + 1] === '-'
         if (isTabStripped) i++
