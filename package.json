@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@anthropic-ai/claude-code": "2.1.353",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitepress": "^1.6.4"
   },
   "overrides": {
