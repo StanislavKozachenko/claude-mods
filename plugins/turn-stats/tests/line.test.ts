@@ -96,6 +96,15 @@ test('summaries are stored and come back in the next session', async ($, on) => 
   expect(Object.keys(store.get('lines') as object)).toEqual([ROW])
 })
 
+test('a summary another session stored meanwhile is kept', async ($, on) => {
+  const { session, store } = engine(on)
+  await $.session.start({ cwd: '/repo', surface: 'terminal' } as never)
+  store.set('lines', { other: { tools: { Read: 2 }, failed: 0, files: [] } })
+
+  await runTurn($, session)
+  expect(Object.keys(store.get('lines') as object)).toEqual(['other', ROW])
+})
+
 test('a resumed session draws the stored summary', async ($, on) => {
   engine(on, { lines: { [ROW]: { tools: { Read: 2 }, failed: 0, files: [] } } })
   await $.session.start({ cwd: '/repo', surface: 'terminal' } as never)
