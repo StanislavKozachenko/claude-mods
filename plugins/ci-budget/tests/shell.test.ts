@@ -22,6 +22,8 @@ describe('triggersOf', () => {
       'bash -c "git push origin main"',
       'echo "pushed $(git push 2>&1 | tail -1)"',
       "bash <<'EOF'\ngit push\nEOF",
+      '2>/dev/null git push',
+      '>push.log 2>&1 git push origin main',
     ]) {
       expect([command, triggersOf(command)]).toEqual([command, PUSH])
     }
@@ -34,6 +36,7 @@ describe('triggersOf', () => {
       'git pull && gh workflow run ci.yml --ref main',
       'GH_TOKEN=x gh workflow run ci.yml',
       'eval "gh workflow run ci.yml"',
+      '< inputs.json gh workflow run ci.yml --json',
     ]) {
       expect([command, triggersOf(command)]).toEqual([command, DISPATCH])
     }
