@@ -178,7 +178,7 @@ export const register: Register = (on, options) => {
     activity += 1
     // An interrupted turn was stopped by the person, who is there to see it
     if (isOn('done') && e.agentId === undefined && !e.isAborted && e.durationMs >= minMs) {
-      await show($, doneToast(await $.session.cwd(), e.durationMs, e.answer), channels)
+      await show($, doneToast(await $.session.cwd(), e.durationMs, e.answer, e.reason), channels)
     }
 
     return done

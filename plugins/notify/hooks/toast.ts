@@ -83,9 +83,12 @@ export function title(cwd: string): string {
   return folder ? `Claude Code · ${folder}` : 'Claude Code'
 }
 
-export const doneToast = (cwd: string, durationMs: number, answer: string): Toast => ({
+/** How a finished turn is told, by why it ended: an API error or a refusal is not `Done`. */
+const ENDED: Record<string, string> = { error: 'Stopped by an error after', refusal: 'Refused after' }
+
+export const doneToast = (cwd: string, durationMs: number, answer: string, reason = 'answer'): Toast => ({
   title: title(cwd),
-  body: [`Done in ${formatDuration(durationMs)}`, firstLine(answer)].filter(Boolean).join(': '),
+  body: [`${ENDED[reason] ?? 'Done in'} ${formatDuration(durationMs)}`, firstLine(answer)].filter(Boolean).join(': '),
 })
 
 export const permissionToast = (cwd: string, message: string): Toast => ({

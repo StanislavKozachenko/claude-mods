@@ -30,7 +30,7 @@ const engine = (on: On, pushRefusal?: string) => {
 }
 
 const complete = (durationMs: number, extra: object = {}) =>
-  ({ answer: 'All tests pass.\nDetails below.', durationMs, isAborted: false, turnId: 't1', reason: 'completed', ...extra }) as never
+  ({ answer: 'All tests pass.\nDetails below.', durationMs, isAborted: false, turnId: 't1', reason: 'answer', ...extra }) as never
 
 const notification = (type: string) =>
   ({ hook_event_name: 'Notification', message: 'Claude needs your permission to use Bash', notification_type: type, session_id: 's', transcript_path: '', cwd: '' }) as never
@@ -39,6 +39,13 @@ test('a long turn sends a toast with its answer', async ($, on) => {
   const { toasts } = engine(on)
   await $.turn.complete(complete(125_000))
   expect(toasts()).toEqual([{ title: 'Claude Code · app', body: 'Done in 2m 5s: All tests pass.' }])
+})
+
+test('a long turn that failed or was refused does not say it is done', async ($, on) => {
+  const { toasts } = engine(on)
+  await $.turn.complete(complete(125_000, { reason: 'error', answer: '' }))
+  await $.turn.complete(complete(125_000, { reason: 'refusal', answer: '', refusal: { category: null, explanation: null } }))
+  expect(toasts().map(toast => toast.body)).toEqual(['Stopped by an error after 2m 5s', 'Refused after 2m 5s'])
 })
 
 test('short, interrupted and subagent turns send none', async ($, on) => {
