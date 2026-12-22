@@ -98,6 +98,23 @@ describe('secret files', () => {
     }
   })
 
+  test("Select-String's pattern is not a file, its paths are", async () => {
+    for (const command of [
+      'Select-String .env README.md',
+      'sls id_rsa docs',
+      'sls .env, id_rsa README.md',
+      'Get-ChildItem | sls .env',
+      'Select-String -Path README.md .env',
+      'Select-String -CaseSensitive .env README.md',
+      'Select-String -Pattern .env -Path README.md',
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, undefined])
+    }
+    for (const command of ['sls KEY .env', 'sls .env .env.local', 'sls KEY -Path .env', 'Select-String -Path .env KEY', 'Select-String -Pattern KEY .env', 'sls -Patt KEY .env']) {
+      expect([command, ruleOf(command)]).toEqual([command, 'secret-file'])
+    }
+  })
+
   test('a wildcard aimed at one names it, a wide one does not', async () => {
     expect(ruleOf('Get-Content .env*')).toBe('secret-file')
     expect(ruleOf('gc -Path .\\config\\.en?')).toBe('secret-file')
