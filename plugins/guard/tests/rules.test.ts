@@ -25,6 +25,29 @@ describe('rm -rf', () => {
     }
   })
 
+  test('blocks a root, the project or a folder above it however it is spelled', async () => {
+    for (const command of [
+      'rm -rf //',
+      'rm -rf //*',
+      'rm -rf ../..',
+      'rm -rf ../../',
+      'rm -rf ../../*',
+      'rm -rf ./..',
+      'rm -rf src/../..',
+      'rm -rf /home/me/project/../..',
+      'rm -rf "$(pwd)"',
+      'rm -rf `pwd`',
+      'sudo rm -rf $(pwd -P)/*',
+      'cd app && rm -rf "$(pwd)/.."',
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, 'rm-rf'])
+    }
+    expect(checkCommand('rm -rf "$(pwd)"', policy)?.reason).toBe('it force-deletes $(pwd) recursively')
+    for (const command of ['rm -rf ../dist', 'rm -rf ../../dist', 'rm -rf "$(pwd)/dist"', 'rm -rf "$(mktemp -d)"', 'rm -rf .//dist//', 'rm -rf "./$NAME"', 'rm -rf src/../dist']) {
+      expect([command, ruleOf(command)]).toEqual([command, undefined])
+    }
+  })
+
   test('lets everyday deletes through', async () => {
     for (const command of [
       'rm -rf node_modules',
@@ -62,6 +85,35 @@ describe('git', () => {
     expect(ruleOf('git reset --soft HEAD~1')).toBeUndefined()
     expect(ruleOf('git clean -n')).toBeUndefined()
     expect(ruleOf('git clean -fdn')).toBeUndefined()
+  })
+
+  test('blocks pushes that delete on the remote', async () => {
+    for (const command of [
+      'git push --delete origin main',
+      'git push origin --delete feat/x',
+      'git push -d origin feat/x',
+      'git push -qd origin feat/x',
+      'git push --mirror',
+      'git -C repo push --mirror backup',
+      'git push origin :main',
+      'git push origin main :refs/tags/v1',
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, 'git-push-delete'])
+    }
+    for (const command of [
+      'git push origin HEAD:main',
+      'git push origin :',
+      'git push -u origin fix/delete-user',
+      'git push -o ci.skip origin main',
+      'git push -oready-to-merge origin main',
+      'git push --dry-run --delete origin main',
+      'git push -nd origin main',
+      'git push --follow-tags',
+      'git branch -d feat/x',
+      'git branch --delete feat/x',
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, undefined])
+    }
   })
 })
 
