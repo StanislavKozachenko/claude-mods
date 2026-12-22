@@ -85,7 +85,10 @@ export const register: Register = (on, options) => {
       pending = undefined
       current = undefined
       await update($, lines, record => keepNewest({ ...record, [e.uuid]: stats }, MAX_LINES))
-      await $.store.set(STORE_KEY, await read($, lines))
+      // Read again first: another session may have stored its own since this one started
+      const stored = await $.store.get(STORE_KEY)
+      const others = stored !== null && typeof stored === 'object' ? (stored as Record<string, TurnStats>) : {}
+      await $.store.set(STORE_KEY, keepNewest({ ...others, [e.uuid]: stats }, MAX_LINES))
     }
 
     return next(e)
