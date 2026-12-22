@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [notify 0.3.2] - 2026-12-22
+
+### Fixed
+
+- do not call a failed or refused turn done (#183)
+- keep backslashes in a Linux notification (#179)
+- announce an open question whatever other calls do meanwhile (#181)
+
+---
+
 ## [ci-budget 0.2.3] - 2026-12-22
 
 ### Fixed
