@@ -30,6 +30,11 @@ describe('toastCommand', () => {
   test('linux: notify-send with -- before the text', async () => {
     expect(toastCommand('linux', TOAST).argv).toEqual(['notify-send', '--app-name=Claude Code', '--', TOAST.title, TOAST.body])
   })
+
+  test('linux: backslashes in the body, which notify-send reads as escapes, are doubled', async () => {
+    const { argv } = toastCommand('linux', { title: 'a\\b', body: 'Fixed C:\\new and \\d+' })
+    expect(argv.slice(-2)).toEqual(['a\\b', 'Fixed C:\\\\new and \\\\d+'])
+  })
 })
 
 describe('texts', () => {

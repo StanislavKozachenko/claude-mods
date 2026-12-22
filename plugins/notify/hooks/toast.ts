@@ -42,7 +42,8 @@ export function toastCommand(platform: Platform, toast: Toast): Command {
   if (platform === 'macos') {
     return { argv: ['osascript', ...MACOS_SCRIPT.flatMap(line => ['-e', line]), toast.title, toast.body] }
   }
-  return { argv: ['notify-send', '--app-name=Claude Code', '--', toast.title, toast.body] }
+  // notify-send reads backslash escapes in the body, not in the title: `C:\new` came out on two lines
+  return { argv: ['notify-send', '--app-name=Claude Code', '--', toast.title, toast.body.replace(/\\/g, '\\\\')] }
 }
 
 /** `42s`, `2m 3s`, `1h 5m`, as Claude Code writes durations. */
