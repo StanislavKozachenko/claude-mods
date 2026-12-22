@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [tint 0.1.1] - 2026-12-22
+
+### Fixed
+
+- name a repository whose remote is a Windows path (#205)
+- match production branches by default, not every name that starts with prod (#185)
+
+---
+
 ## [notify 0.3.2] - 2026-12-22
 
 ### Fixed
