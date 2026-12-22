@@ -264,6 +264,72 @@ describe('secret-named values', () => {
     for (const [input, output] of cases) expect(clean(input)).toBe(output)
   })
 
+  test('cookies, query parameters, connection strings and --password', async () => {
+    const cases: [string, string][] = [
+      ['Cookie: sid=s3cr3tSession; theme=dark', 'Cookie: [redacted:cookie]'],
+      ["curl -H 'Cookie: sid=abcdef123456' https://x", "curl -H 'Cookie: [redacted:cookie]' https://x"],
+      ['> cookie: sid="abcdef123456"; b=1', '> cookie: [redacted:cookie]'],
+      ['  "Cookie": "sid=abc,def123456",', '  "Cookie": "[redacted:cookie]",'],
+      ['req.http-3-Cookie: sid=abcdef123456', 'req.http-3-Cookie: [redacted:cookie]'],
+      ['< set-cookie: sid=abcdef123456; Path=/; HttpOnly', '< set-cookie: sid=[redacted:cookie]; Path=/; HttpOnly'],
+      ['GET /v1?access_token=abcdef123456&page=2 HTTP/1.1', 'GET /v1?access_token=[redacted:secret-value]&page=2 HTTP/1.1'],
+      ['grant_type=x&client_secret=abcdef123456', 'grant_type=x&client_secret=[redacted:secret-value]'],
+      ['<a href="/x?a=1&amp;api_key=abcdef123456">', '<a href="/x?a=1&amp;api_key=[redacted:secret-value]">'],
+      ['https://b.example.com/k?X-Amz-Signature=0123456789abcdef&x-id=Get', 'https://b.example.com/k?X-Amz-Signature=[redacted:secret-value]&x-id=Get'],
+      ['Server=db;User Id=sa;Password=Sup3rS3cret;Encrypt=True', 'Server=db;User Id=sa;Password=[redacted:connection-password];Encrypt=True'],
+      ['"Password=Sup3rS3cret;Data Source=db"', '"Password=[redacted:connection-password];Data Source=db"'],
+      ['Host=db;Username=app;Pwd=Sup3rS3cret', 'Host=db;Username=app;Pwd=[redacted:connection-password]'],
+      ['mysql -u root --password hunter2hunter2 db', 'mysql -u root --password [redacted:secret-value] db'],
+      ['mysql --password=correcthorse db', 'mysql --password=[redacted:secret-value] db'],
+      ['docker login --password "correct horse" host', 'docker login --password "[redacted:secret-value]" host'],
+      ['tool --db-password hunter2! --yes', 'tool --db-password [redacted:secret-value] --yes'],
+    ]
+    for (const [input, output] of cases) expect(clean(input)).toBe(output)
+  })
+
+  test('their look-alikes in prose, code and help texts stay', async () => {
+    for (const text of [
+      'Cookie: theme=dark',
+      'Cookie: sid=<session-id>',
+      'headers: { Cookie: cookieHeader }',
+      'Cookie: `session=${token}`',
+      "'Cookie: session=' + token",
+      'Cookie: see the docs',
+      'https://api.example.com/v1?page_token=abcdef123456&nextPageToken=abcdef123456',
+      'https://api.example.com/v1?token=${token}&x=1',
+      'https://api.example.com/v1?token={token}',
+      'https://api.example.com/v1?token=YOUR_TOKEN',
+      'https://api.example.com/v1?token_type=bearer12&max_tokens=100000',
+      'fetch("/x?token=" + token)',
+      'e&&token=getToken()',
+      'const x = cond ?token:other',
+      'Server=db;User Id=sa;Password=${DB_PASSWORD};Encrypt=True',
+      'Server=db;User Id=sa;Password={0};',
+      'a=1;password=userInput;b=2',
+      '  -p, --password string   Password',
+      '  --password PASSWORD   the password',
+      'Use --password to set the password.',
+      'the --password option, or --password-stdin',
+      'mysql --password $DB_PASS',
+      'mysql --password="$DB_PASS"',
+      'mysql --password <password>',
+      'tool --password $(pass show db)',
+      'tool --password --verbose',
+      'parser.add_argument("--password", help="the password")',
+    ]) {
+      expect(clean(text)).toBe(text)
+    }
+  })
+
+  test('long runs that look like the start of one are read once', async () => {
+    const startedAt = performance.now()
+    for (const unit of ['Cookie: a=', 'cookie:', '?token=', '&a', 'password=,', ';password= ', ';', ' ', 'Server=a;', '--password ', '--password "', '--a']) {
+      redactText(unit.repeat(Math.ceil(60_000 / unit.length)), rules, allow)
+      redactText(`Password=${unit.repeat(Math.ceil(60_000 / unit.length))}`, rules, allow)
+    }
+    expect(performance.now() - startedAt).toBeLessThan(2_000)
+  })
+
   test('generic: false keeps only known formats', async () => {
     const { rules: strict, allow: none } = buildRules({ generic: false })
     expect(redactText('DB_PASSWORD=hunter2-is-not-real', strict, none).text).toBe('DB_PASSWORD=hunter2-is-not-real')

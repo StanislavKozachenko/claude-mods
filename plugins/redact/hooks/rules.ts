@@ -44,6 +44,14 @@ const PREFIX_DASH = String.raw`-(?:(?![A-Za-z0-9_.-])|(?=(?:export|set)[ \t])|(?
  */
 const LINE_PREFIX = String.raw`(?:[ \t]*\d+(?:\t|→|:)|(?:[A-Za-z]:)?[^\s:]*?(?:[:-]\d+)?(?::|${PREFIX_DASH}))?`
 
+const COOKIE_START = String.raw`(?:(?<![\w-])|(?<=-\d+-))`
+const COOKIE_NAME = String.raw`[\w!#$%&*+.^|~-]+`
+const COOKIE_VALUE = String.raw`(?:"[^\s"']+"|(?:[^\s;,"'\`<>]|,(?=[^\s"'\`]))+)`
+const COOKIE_PAIR = `${COOKIE_NAME}=${COOKIE_VALUE}`
+
+/** Keys that stand beside the password in an ADO.NET, ODBC or Npgsql connection string. */
+const CONNECTION_KEY = String.raw`(?:Server|Host|Data Source|Address|Port|Database|Initial Catalog|User ?Id|User ?Name|User|Uid|Driver|Provider|Persist Security Info|Integrated Security|Trusted_Connection|Encrypt|TrustServerCertificate|MultipleActiveResultSets|SSL ?Mode|Pooling|(?:Connect(?:ion)? )?Timeout)`
+
 /** Well-known formats: precise enough to redact wherever they appear. */
 export const FORMAT_RULES: Rule[] = [
   { kind: 'private-key', pattern: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----/g },
@@ -65,6 +73,14 @@ export const FORMAT_RULES: Rule[] = [
   // run of `a-b-c…` was read to its end once per word
   { kind: 'url-password', pattern: /(?<pre>(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/(?:\[redacted:[a-z-]+\]|(?!\[redacted:)[^\s:/@])*:)(?<secret>[^\s@/]+)(?<post>@)/gi },
   { kind: 'auth-header', pattern: /(?<pre>\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+)(?<secret>[A-Za-z0-9._~+/=-]{12,})/gi },
+  // `Cookie: sid=…; theme=dark` whole, and the pair a `Set-Cookie:` sets, its attributes left.
+  // On a grep context line the name follows the line number's dash: `req.http-3-Cookie: …`
+  { kind: 'cookie', pattern: new RegExp(String.raw`(?<pre>${COOKIE_START}Cookie["']?[ \t]*:[ \t]*["']?)(?<secret>${COOKIE_PAIR}(?:;[ \t]*${COOKIE_PAIR})*)`, 'gi') },
+  { kind: 'cookie', pattern: new RegExp(String.raw`(?<pre>${COOKIE_START}Set-Cookie["']?[ \t]*:[ \t]*["']?${COOKIE_NAME}=)(?<secret>${COOKIE_VALUE})`, 'gi') },
+  // `Server=db;User Id=sa;Password=…;`: only next to another key of a connection string,
+  // as `;password=…;` alone is also how minified code assigns
+  { kind: 'connection-password', pattern: new RegExp(String.raw`(?<pre>(?=(?:Password|Pwd)[ \t]*=)(?<=(?<![A-Za-z])${CONNECTION_KEY}[ \t]*=[^;"'\r\n]*;[ \t]*)(?:Password|Pwd)[ \t]*=[ \t]*["']?)(?<secret>[^\s;"']+)`, 'gi') },
+  { kind: 'connection-password', pattern: new RegExp(String.raw`(?<pre>(?<=^|[\s"';])(?:Password|Pwd)[ \t]*=[ \t]*["']?)(?<secret>[^\s;"']+)(?=["']?;[ \t]*${CONNECTION_KEY}[ \t]*=)`, 'gim') },
   { kind: 'huggingface-token', pattern: /\bhf_[A-Za-z0-9]{30,}\b/g },
   { kind: 'digitalocean-token', pattern: /\bdo[opr]_v1_[a-f0-9]{64}\b/g },
   { kind: 'sendgrid-key', pattern: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g },
@@ -73,6 +89,9 @@ export const FORMAT_RULES: Rule[] = [
   { kind: 'azure-sas', pattern: /(?<pre>[?&]sig=)(?<secret>[A-Za-z0-9%+/=]{40,})/g },
   { kind: 'telegram-bot-token', pattern: /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g },
 ]
+
+/** How a value a program fills in starts: `${token}`, `$(pass db)`, `{token}`, `<token>`, `%s`. */
+const TEMPLATED = String.raw`(?:\$[{(]|\{[^{}\s]*\}|<[^<>\s]*>|%[sd(]|\{\{)`
 
 /**
  * Values under a secret-looking name: catch what has no known format. The
@@ -97,6 +116,24 @@ export const GENERIC_RULES: Rule[] = [
   // name starts where its run of name characters does: a start further in
   // matches nothing more, and trying each made a long run quadratic.
   { kind: 'secret-value', pattern: new RegExp(String.raw`(?<pre>["']?(?<![A-Za-z0-9_.-])(?<name>${SECRET_KEY})["']?[ \t]*[:=][ \t]*["'])(?<secret>[^"'\s]+)(?<post>["'])`, 'gi') },
+  // A query parameter or a form field: `?access_token=…`, `&client_secret=…`,
+  // `&X-Amz-Signature=…`. Page tokens are positions in a list, needed to read on
+  {
+    kind: 'secret-value',
+    pattern: new RegExp(
+      String.raw`(?<pre>(?:\?|(?<!&)&(?:amp;)?)(?![\w.-]*(?:page|next|continuation|cursor))(?<name>(?=[\w.-]*(?:${KEY_WORD}|signature|passw|pwd))[\w.-]+)=)(?!${TEMPLATED})(?<secret>[^\s&#"'\`<>;,)\]}]+)`,
+      'gi',
+    ),
+  },
+  // A command line: `--password hunter2`, `--db-password=…`. After a space, a word of
+  // letters alone is prose or a help text (`--password string`, `--password DB_PASS`)
+  {
+    kind: 'secret-value',
+    pattern: new RegExp(
+      String.raw`(?<pre>(?<![\w-])--(?:[a-z0-9]+-)*(?:password|passwd|passphrase)(?:=["']?|[ \t]+["']|[ \t]+(?![A-Za-z_]+(?![^\s"'\`,;.:)\]])|-)))(?!${TEMPLATED})(?<secret>(?<=["'])[^"'\r\n]+(?=["'])|[^\s"'\`]+)`,
+      'gi',
+    ),
+  },
   // Plain YAML: `password: hunter2`, `  - POSTGRES_PASSWORD: s3cr3t`, one word
   // to the end of the line or a comment. Not block scalars, anchors, aliases,
   // tags, flow collections or anything with spaces (prose, `${{ … }}`).
@@ -156,6 +193,15 @@ const NOT_SECRET =
 
 const MIN_GENERIC_LENGTH = 6
 
+const TEMPLATE = new RegExp(`^${TEMPLATED}`)
+
+/** `name=value; …` where no value is long enough, or real enough, to be a secret: `theme=dark`. */
+const isHarmlessCookie = (secret: string) =>
+  secret.split(';').every(pair => {
+    const value = pair.slice(pair.indexOf('=') + 1).trim()
+    return value.length < MIN_GENERIC_LENGTH || TEMPLATE.test(value) || isPlaceholder(value)
+  })
+
 export function isPlaceholder(value: string): boolean {
   return NOT_SECRET.test(value) || /^(.)\1*$/.test(value)
 }
@@ -199,6 +245,8 @@ export function redactText(text: string, rules: Rule[], allow: ReadonlySet<strin
       if (kind === 'secret-value' && (secret.length < MIN_GENERIC_LENGTH || isPlaceholder(secret))) return match
       if (kind === 'secret-value' && hasGroups && isNotSecretValue(groups.name ?? '', secret, groups.eq, groups.colon !== undefined)) return match
       if (kind === 'url-password' && isPlaceholder(secret)) return match
+      if (kind === 'connection-password' && (isPlaceholder(secret) || TEMPLATE.test(secret))) return match
+      if (kind === 'cookie' && isHarmlessCookie(secret)) return match
 
       hits[kind] = (hits[kind] ?? 0) + 1
       return hasGroups ? `${groups.pre ?? ''}${placeholder(kind)}${groups.post ?? ''}` : placeholder(kind)
