@@ -27,6 +27,8 @@ Settings `permissions.deny` rules match command prefixes, so `cd app && rm -rf ~
 
 They are blocked for `Read`, `Edit`, `Write`, `NotebookEdit` and `Grep`, on the path as given and on where it resolves (a symlink to `.env` is `.env`), and in shell commands that read, send or write them: `cat .env`, `grep KEY .env`, `curl -d @.env`, `curl -d@.env`, `curl -F file=@.env`, `wget --post-file=.env`, `echo X >> .env`, `cp .env /tmp`, `git add .env`. A shell pattern aimed at one counts as naming it: `cat .env*`, `cat .en?`, `cat .en{v,}`, `cat ~/.aws/cred*`, `cat ~/.ssh/id_*`. A pattern is aimed at a file when it spells out at least half of its name; one that is only wide enough to reach it (`cat *`, `cat src/*`, `cat *.json`) passes, as nothing is expanded against the disk. Commands that only name them pass: `cp .env.example .env`, `echo .env >> .gitignore`, `source .env`.
 
+So are `git show HEAD:.env` and `git diff .env`, which print one, and `aws s3 cp .env s3://…`, which uploads it. `git diff --stat .env`, `git diff -- . ':!.env'` and a download from a bucket pass.
+
 **PowerShell** (the `PowerShell` tool of Claude Code on Windows) gets the same rules and options, read in PowerShell's own syntax: cmdlets and their aliases, case-insensitive parameters that may be abbreviated (`-rec`, `-fo`), and `-Name:value`.
 
 | Rule | Blocks | Lets through |

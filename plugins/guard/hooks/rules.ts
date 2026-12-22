@@ -779,6 +779,37 @@ function attachedValue(name: string, arg: string): string | undefined {
   return at < 0 || at === arg.length - 1 ? undefined : arg.slice(at + 1)
 }
 
+/** Options with which `git diff` and `git show` name files and do not print what is in them. */
+const NO_CONTENT = /^(?:--(?:stat|numstat|shortstat|dirstat|summary|name-only|name-status|no-patch|quiet)(?:=.*)?|-s)$/
+
+/** The files whose content `git show` or `git diff` prints: `HEAD:.env`, `:0:.env`, `-- .env`. */
+function gitPrinted(args: readonly string[]): string[] {
+  let i = 0
+  while (i < args.length && args[i]!.startsWith('-')) i += args[i] === '-C' || args[i] === '-c' ? 2 : 1
+  const rest = args.slice(i + 1)
+  if (args[i] !== 'show' && args[i] !== 'diff') return []
+  if (rest.some(arg => NO_CONTENT.test(arg)) && !rest.some(arg => /^(?:-p|-u|--patch|--patch-with-stat)$/.test(arg))) return []
+
+  return rest.flatMap((arg, at) => {
+    // An option, the text `-S` and `-G` look for, and `:!.env`, which keeps a file out
+    if (arg.startsWith('-') || /^-[SGO]$/.test(rest[at - 1] ?? '') || /^:(?:[!^]|\([^)]*\bexclude\b)/.test(arg)) return []
+    const inside = /^(?::\([^)]*\)|[^:]*:(?:[0-3]:)?)(.+)$/.exec(arg)?.[1]
+    return inside === undefined ? [arg] : [arg, inside]
+  })
+}
+
+/** The local files `aws s3 cp` and `mv` upload: what stands before the bucket. */
+function s3Uploads(args: readonly string[]): string[] {
+  const at = args.indexOf('s3')
+  if (at < 0 || !/^(?:cp|mv)$/.test(args[at + 1] ?? '')) return []
+  const rest = args.slice(at + 2)
+  const bucket = rest.findIndex(arg => arg.startsWith('s3://'))
+  // A bucket in a variable: the first plain argument is the source
+  const end = bucket < 0 ? rest.findIndex(arg => !arg.startsWith('-')) + 1 : bucket
+
+  return rest.slice(0, end).filter((arg, i) => !arg.startsWith('-') && rest[i - 1] !== '--exclude')
+}
+
 const SEARCH = { short: 'ef', long: ['--regexp', '--file'] }
 const FILTER = { short: 'f', long: ['--from-file'] }
 
@@ -831,6 +862,10 @@ function scriptIndex(name: string, args: readonly string[]): number {
 export function checkSecretMentions(words: string[], policy: Policy): Verdict | undefined {
   const [program = '', ...args] = words
   const name = basename(program)
+  for (const file of name === 'git' ? gitPrinted(args) : name === 'aws' ? s3Uploads(args) : []) {
+    const verdict = checkWord(file, policy)
+    if (verdict) return { ...verdict, subject: words.join(' ') }
+  }
   const isGitAdd = name === 'git' && args.includes('add')
   const destination = COPIERS.has(name) ? args.findLastIndex(arg => !arg.startsWith('-')) : -1
   const script = scriptIndex(name, args)
