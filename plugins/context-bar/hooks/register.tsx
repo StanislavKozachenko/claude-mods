@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { ContextSnapshot } from '../types'
-import { GLYPH, allocate, isNearEdge, legend, summary } from './layout'
+import { GLYPH, allocate, isNearEdge, legend, narrowSummary, summary } from './layout'
 
 const snapshot = atom({ plugin: 'context-bar', key: 'snapshot' } as const, null)
 const isHidden = atom({ plugin: 'context-bar', key: 'isHidden' } as const, false)
@@ -116,7 +116,7 @@ export const register: Register = (on, options) => {
       return (
         <Box>
           <Text dimColor={!isHigh} bold={isHigh}>
-            context {label}
+            {narrowSummary(snap, width)}
           </Text>
         </Box>
       )

@@ -76,6 +76,12 @@ export function summary(snapshot: ContextSnapshot): string {
   return `${snapshot.percent}% · ${formatTokens(snapshot.usedTokens)} / ${formatTokens(snapshot.maxTokens)}${compact}`
 }
 
+/** The summary with no room for a bar: whole while it fits in `width` cells, else the percentage alone. */
+export function narrowSummary(snapshot: ContextSnapshot, width: number): string {
+  const whole = `context ${summary(snapshot)}`
+  return whole.length <= width ? whole : `context ${snapshot.percent}%`
+}
+
 /** Tokens left before auto-compaction runs; undefined when it is off. */
 export const toCompact = (snapshot: ContextSnapshot) =>
   snapshot.compactAt === undefined ? undefined : Math.max(0, snapshot.compactAt - snapshot.usedTokens)

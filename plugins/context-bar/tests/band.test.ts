@@ -95,6 +95,12 @@ test('a narrow band shows the summary alone', async ($, on) => {
   const found = await ui.find({ type: 'Text', text: /context 91%/ })
   expect(found?.props.bold).toBe(true)
   expect(await ui.find({ type: 'Text', text: /█/ })).toBeUndefined()
+  // `context 91% · 120k / 200k` is 25 cells: a cell too many
+  expect(await ui.find({ type: 'Text', text: /120k/ })).toBeUndefined()
+  await ui.unmount()
+
+  const roomier = await $.ui.mount({ plugin: 'context-bar', surface: 'terminal', ...BAND, props: { ...props, bodyColumns: 25 } as never })
+  expect(await roomier.find({ type: 'Text', text: /context 91% · 120k \/ 200k/ })).toBeDefined()
 })
 
 test('yields to a survey and to a subagent transcript', async ($, on) => {
