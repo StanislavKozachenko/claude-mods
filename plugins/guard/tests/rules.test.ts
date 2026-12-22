@@ -193,6 +193,29 @@ describe('other destructive commands', () => {
     expect(ruleOf('if [ -d dist ]; then rm -rf dist; else echo none; fi')).toBeUndefined()
   })
 
+  test('a redirection written before a command does not hide it', async () => {
+    for (const [command, rule] of [
+      ['2>/dev/null rm -rf /', 'rm-rf'],
+      ['sudo 2>/dev/null rm -rf ~', 'rm-rf'],
+      ['>out.log git push --force', 'git-force-push'],
+      ['2>&1 cat .env', 'secret-file'],
+      ['< .env cat', 'secret-file'],
+      ['> .env echo TOKEN=1', 'secret-file'],
+      ['exec 3<.env', 'secret-file'],
+      ['exec 3< .env && cat <&3', 'secret-file'],
+      ['exec 3<>.env', 'secret-file'],
+      ['exec {fd}<.env', 'secret-file'],
+      ['exec 3<.env.example', undefined],
+      ['exec 3>out.log', undefined],
+      ['exec > build.log 2>&1', undefined],
+      ['exec 3<&-', undefined],
+      ['< notes.txt cat', undefined],
+      ['2>/dev/null rm -rf dist', undefined],
+    ] as const) {
+      expect([command, ruleOf(command)]).toEqual([command, rule])
+    }
+  })
+
   test('look-alikes are not', async () => {
     expect(ruleOf('chmod 755 script.sh')).toBeUndefined()
     expect(ruleOf('curl -o install.sh https://x.sh')).toBeUndefined()
