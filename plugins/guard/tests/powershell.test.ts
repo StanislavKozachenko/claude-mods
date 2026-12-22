@@ -122,6 +122,25 @@ describe('secret files', () => {
     expect(ruleOf('gc README*')).toBeUndefined()
   })
 
+  test('every item of a list of paths is checked', async () => {
+    for (const command of [
+      'Get-Content README.md,.env',
+      'Get-Content .env, README.md',
+      'Get-Content -Path README.md , .env',
+      'gc "README.md","config\\.env"',
+      'Copy-Item a.txt, .env C:\\tmp',
+      'Set-Content a.txt, .env -Value x',
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, 'secret-file'])
+    }
+    expect(ruleOf('Get-Content a.txt, .env.example')).toBeUndefined()
+    expect(ruleOf('Copy-Item a.txt, .env.example .env')).toBeUndefined()
+    for (const command of ['Remove-Item -Recurse -Force dist, C:\\', 'rm -r $HOME,dist', 'Remove-Item -Path dist,~ -Recurse']) {
+      expect([command, ruleOf(command)]).toEqual([command, 'rm-rf'])
+    }
+    expect(ruleOf('Remove-Item -Recurse -Force dist, node_modules')).toBeUndefined()
+  })
+
   test('templates and destinations pass', async () => {
     expect(ruleOf('Copy-Item .env.example .env')).toBeUndefined()
     expect(ruleOf('Copy-Item -Path .env.example -Destination .env')).toBeUndefined()

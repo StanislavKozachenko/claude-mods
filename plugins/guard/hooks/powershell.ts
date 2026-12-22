@@ -30,6 +30,22 @@ const commandName = (word: string) =>
 /** `-Recurse`, `-rec`, `-r`: PowerShell accepts any unambiguous prefix. */
 const isPrefixOf = (name: string, full: string, shortest = 1) => name.length >= shortest && full.startsWith(name)
 
+/** Joins what PowerShell reads as one list argument: `a, b`, `a ,b` and `"a","b"` are `a,b`. */
+function joinLists(args: readonly string[]): string[] {
+  const joined: string[] = []
+  let isOpen = false
+  for (const word of args) {
+    if (joined.length > 0 && (isOpen || word.startsWith(','))) joined[joined.length - 1] += word
+    else joined.push(word)
+    isOpen = word.endsWith(',')
+  }
+
+  return joined
+}
+
+/** The items of a list argument, without their quotes. */
+const listItems = (word: string) => word.split(',').map(item => item.replace(/^(['"])(.*)\1$/, '$2')).filter(item => item !== '')
+
 type Parsed = { switches: string[]; named: Map<string, string>; positional: string[] }
 
 /** Splits a cmdlet's words into switches, named values and positional arguments. */
@@ -78,7 +94,7 @@ export function isDangerousPsTarget(target: string): boolean {
 
 function checkRemove(name: string, args: string[], words: string[], policy: Policy): Verdict | undefined {
   if (!REMOVE.has(name)) return undefined
-  const { switches, named, positional } = parseParams(args)
+  const { switches, named, positional } = parseParams(joinLists(args))
   // cmd's `rd /s` and a bash-style `-rf` count as recursive too
   const isRecursive =
     switches.some(s => isPrefixOf(s, 'recurse') || /^r[f]?$|^fr$/.test(s)) || args.some(arg => /^\/s$/i.test(arg))
@@ -90,7 +106,7 @@ function checkRemove(name: string, args: string[], words: string[], policy: Poli
   const targets = [...PATH_PARAMS.map(p => named.get(p)), ...positional.filter(arg => !/^\/[a-z]$/i.test(arg))].filter(
     (target): target is string => target !== undefined,
   )
-  const target = targets.find(isDangerousPsTarget)
+  const target = targets.flatMap(listItems).find(isDangerousPsTarget)
   if (target === undefined) return undefined
   return deny(
     'rm-rf',
@@ -114,7 +130,7 @@ function checkOther(name: string, args: string[], words: string[]): Verdict | un
 function touchedPaths(name: string, args: string[]): string[] {
   const isCopier = COPIERS.has(name)
   if (!READERS.has(name) && !WRITERS.has(name) && !isCopier) return []
-  const { named, positional } = parseParams(args)
+  const { named, positional } = parseParams(joinLists(args))
   const paths = PATH_PARAMS.map(p => named.get(p)).filter((path): path is string => path !== undefined)
   if (WRITERS.has(name)) {
     // Set-Content .env "x": the path comes first, the rest is the value written
@@ -175,7 +191,7 @@ export function checkPowerShell(command: string, policy: Policy): Verdict | unde
       const mentioned = checkSecretMentions([name, ...args], policy)
       if (mentioned) return { ...mentioned, subject: words.join(' ') }
 
-      const candidates = [...touchedPaths(name, args), ...redirectTargets(args), ...(name === 'git' && args[0] === 'add' ? args.slice(1).filter(a => !a.startsWith('-')) : [])]
+      const candidates = [...touchedPaths(name, args).flatMap(listItems), ...redirectTargets(args), ...(name === 'git' && args[0] === 'add' ? args.slice(1).filter(a => !a.startsWith('-')) : [])]
       for (const path of candidates) {
         const verdict = checkWord(path, policy)
         if (verdict) return { ...verdict, subject: words.join(' ') }
