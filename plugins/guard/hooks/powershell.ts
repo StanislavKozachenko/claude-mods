@@ -120,6 +120,11 @@ function touchedPaths(name: string, args: string[]): string[] {
     // Set-Content .env "x": the path comes first, the rest is the value written
     return paths.length > 0 ? paths : positional.slice(0, 1)
   }
+  // Select-String KEY .env: the pattern comes first unless -Pattern gives it; `foo, bar` is one list of patterns
+  if ((name === 'select-string' || name === 'sls') && ![...named.keys()].some(param => isPrefixOf(param, 'pattern', 3))) {
+    const last = positional.findIndex(word => !word.endsWith(','))
+    return [...paths, ...(last < 0 ? [] : positional.slice(last + 1))]
+  }
   // Invoke-WebRequest -InFile sends a file; Copy-Item's second positional is the destination
   const sources = isCopier && !named.has('destination') && positional.length > 1 ? positional.slice(0, -1) : positional
   return [...paths, ...sources]
