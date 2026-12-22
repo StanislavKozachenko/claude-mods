@@ -51,9 +51,9 @@
         "source": "git-subdir",
         "url": "https://github.com/StanislavKozachenko/claude-mods.git",
         "path": "plugins/guard",
-        "ref": "guard--v0.3.4"
+        "ref": "guard--v0.4.0"
       },
-      "version": "0.3.4",
+      "version": "0.4.0",
       "description": "Blocks destructive shell commands and access to secret files before they run, in Bash and PowerShell, anywhere in a compound command",
       "category": "security",
       "keywords": [

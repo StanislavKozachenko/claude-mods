@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [guard 0.4.0] - 2026-12-22
+
+### Added
+
+- block rm -rf of // and ../.., and pushes that delete on the remote (#201)
+- block git show, git diff and aws s3 uploads of a secret file (#203)
+
+### Fixed
+
+- block a download a shell runs from /dev/stdin or a piped process substitution (#195)
+- check a command and its files after a leading redirection (#189)
+- check every path of a PowerShell list (#199)
+- do not take a Select-String pattern for a secret file (#197)
+- check curl.exe and wget.exe secret files in PowerShell (#170)
+- check a here-string script handed to a shell (#168)
+
+---
+
 ## [context-bar 0.2.1] - 2026-12-15
 
 ### Fixed
