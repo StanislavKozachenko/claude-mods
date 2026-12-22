@@ -230,6 +230,9 @@ const PREFIXES: Record<string, ReadonlySet<string>> = {
 /** Shells whose `-c` string, or heredoc, is a command line of its own. */
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash'])
 
+/** A redirection's operator, a word of its own: `>`, `2>`, `&>>`, `<`, `3<>`, `2>&`. */
+const REDIRECT = /^(?:\d*|&)(?:>>?\|?|<>?)&?$/
+
 /** Reserved words a command may follow: `then rm -rf ~`, `do git push -f`, `{ git reset --hard`, `! rm -rf /`. */
 const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{'])
 
@@ -495,7 +498,8 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
 
 /**
  * Drops wrappers (`sudo -u x`, `env A=1`, `VAR=1`, `nohup`, `timeout 5`) and
- * the reserved words a command follows (`then`, `do`, `else`, `{`, `!`) to
+ * the reserved words a command follows (`then`, `do`, `else`, `{`, `!`) and
+ * the redirections written before it (`2>/dev/null rm x`, `<<< text sh`) to
  * reach the program and its arguments.
  */
 export function stripPrefixes(words: string[]): string[] {
@@ -509,6 +513,8 @@ export function stripPrefixes(words: string[]): string[] {
 
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first) || KEYWORDS.has(first)) {
       rest.shift()
+    } else if (REDIRECT.test(first) || first === '<<<') {
+      rest.splice(0, 2)
     } else if (name === 'env') {
       rest.shift()
       while (rest[0] !== undefined && (rest[0].startsWith('-') || rest[0].includes('='))) rest.shift()
@@ -800,8 +806,6 @@ const SCRIPT_FIRST: Record<string, { short: string; long: string[] }> = {
   yq: FILTER,
 }
 
-const REDIRECT = /^(?:\d*|&)(?:>>?\|?|<)&?$/
-
 /**
  * Where a program's pattern, script or filter stands among its arguments:
  * `.key` in `jq .key package.json`, `\.env` in `grep -rn "\.env" src`; -1
@@ -826,6 +830,16 @@ function scriptIndex(name: string, args: readonly string[]): number {
   }
 
   return -1
+}
+
+/** Checks the files redirections name before the program: `< .env cat`, or with none at all: `exec 3<.env`. */
+function checkLeadingRedirects(head: readonly string[], policy: Policy): Verdict | undefined {
+  for (let i = 0; i < head.length - 1; i++) {
+    const verdict = REDIRECT.test(head[i]!) ? checkWord(head[i + 1]!, policy) : undefined
+    if (verdict) return { ...verdict, subject: head.join(' ') }
+  }
+
+  return undefined
 }
 
 export function checkSecretMentions(words: string[], policy: Policy): Verdict | undefined {
@@ -881,10 +895,13 @@ export function checkCommand(command: string, policy: Policy, depth = 0): Verdic
 
   for (const segment of parseBash(command)) {
     const words = stripPrefixes(segment.words)
+    const isFilesChecked = policy.secrets || policy.protect.length > 0
+    const redirected = isFilesChecked ? checkLeadingRedirects(segment.words.slice(0, segment.words.length - words.length), policy) : undefined
+    if (redirected) return redirected
     if (words.length === 0) continue
     const verdict =
       (policy.destructive ? (checkDestructive(words, policy.rmMode) ?? checkPipeToShell(segment, words)) : undefined) ??
-      (policy.secrets || policy.protect.length > 0 ? checkSecretMentions(words, policy) : undefined)
+      (isFilesChecked ? checkSecretMentions(words, policy) : undefined)
     if (verdict) return verdict
 
     if (depth >= MAX_DEPTH) continue
