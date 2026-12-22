@@ -14,7 +14,6 @@ describe('triggersOf', () => {
       'git -c push.default=current push',
       'npm test && git push',
       'git add -A; git commit -m wip; git push --force-with-lease',
-      'cd app\ngit push',
       'sudo -u deploy git push',
       'GIT_SSH_COMMAND="ssh -i key" git push',
       'timeout 60 /usr/bin/git push origin HEAD',
@@ -52,6 +51,31 @@ describe('triggersOf', () => {
     // The folder of a command that is not a push is not one
     expect(triggersOf('git -C ../other status && git push')).toEqual(PUSH)
     expect(triggersOf('git -C ../other push --dry-run')).toEqual(NONE)
+  })
+
+  test('a cd before it names the folder, to the end of its subshell', async () => {
+    const cases: [string, string | undefined][] = [
+      ['cd ../other && git push', '../other'],
+      ['cd app\ngit push', 'app'],
+      ['cd libs && cd ui && git push', 'libs/ui'],
+      ['cd app && git -C ../site push', 'app/../site'],
+      ['cd app && git -C /srv/site push', '/srv/site'],
+      ['cd ~/work/app && git push', '~/work/app'],
+      ['pushd ../other && git push && popd', '../other'],
+      ['(cd ../other && git push)', '../other'],
+      ['(cd docs && make) && git push', undefined],
+      ['cd app && (cd docs && make); git push', 'app'],
+      ['cd app && echo "$(cd docs && ls)" && git push', 'app'],
+      ['cd app && bash -c "git push"', 'app'],
+      ['bash -c "cd app"; git push', undefined],
+      ['git push && cd ../other', undefined],
+      // Only the shell knows where these go
+      ['cd "$(git rev-parse --show-toplevel)" && git push', undefined],
+      ['cd "$APP" && git push', undefined],
+      ['cd - && git push', undefined],
+    ]
+    for (const [command, pushDir] of cases) expect([command, triggersOf(command)]).toEqual([command, pushDir === undefined ? PUSH : { ...PUSH, pushDir }])
+    expect(triggersOf('cd ../other && gh workflow run ci.yml')).toEqual({ ...DISPATCH, dispatchDir: '../other' })
   })
 
   test('a process substitution is part of its command, and a command line of its own', async () => {

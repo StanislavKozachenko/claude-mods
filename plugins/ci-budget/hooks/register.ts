@@ -62,14 +62,23 @@ async function gh($: EngineInterface, path: string): Promise<Gh> {
   }
 }
 
-async function git($: EngineInterface, argv: string[]): Promise<string | undefined> {
-  const ran = await $.process.run(['git', ...argv], { timeoutMs: 10_000 }).catch(() => undefined)
+async function git($: EngineInterface, argv: string[], cwd?: string): Promise<string | undefined> {
+  const ran = await $.process.run(['git', ...argv], { timeoutMs: 10_000, ...(cwd === undefined ? {} : { cwd }) }).catch(() => undefined)
   return ran && ran.exitCode === 0 ? ran.stdout.trim() : undefined
 }
 
+/** git's options for a folder a command line names; git does not expand `~` as the shell does. */
+async function inFolder($: EngineInterface, dir: string | undefined): Promise<string[]> {
+  if (dir === undefined) return []
+  if (!/^~(?:[\\/]|$)/.test(dir)) return ['-C', dir]
+  const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
+
+  return ['-C', home === undefined ? dir : home + dir.slice(1)]
+}
+
 /** `owner/name` of the GitHub repo a folder pushes to, if it has one. */
-async function repoAt($: EngineInterface, dir: string): Promise<string | undefined> {
-  const url = await git($, ['-C', dir, 'remote', 'get-url', 'origin'])
+async function repoAt($: EngineInterface, where: string[], cwd?: string): Promise<string | undefined> {
+  const url = await git($, [...where, 'remote', 'get-url', 'origin'], cwd)
   const remote = url === undefined ? undefined : parseRemote(url)
   return remote ? `${remote.owner}/${remote.name}` : undefined
 }
@@ -404,7 +413,7 @@ export const register: Register = (on, raw) => {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const { isDispatch, isPush, pushDir } = triggersOf(e.command)
+    const { isDispatch, isPush, pushDir, dispatchDir } = triggersOf(e.command)
     if (!isDispatch && !isPush) return next(e)
 
     const measured = await read($, snapshot)
@@ -415,17 +424,21 @@ export const register: Register = (on, raw) => {
       }
     }
 
+    // The command's own `cd` moves the session: a folder it names is read from where it started
+    const startedIn = await $.session.cwd()
     const ran = await next(e)
     if (ran.deny !== undefined || ran.isError === true) return ran
 
-    const repo = measured?.repo
-    if (options.isWatchOn && isPush) {
-      // `git -C ../other push` sends another folder's commit to another repo: both are read there
-      const where = pushDir === undefined ? [] : ['-C', pushDir]
-      const sha = await git($, [...where, 'rev-parse', 'HEAD'])
-      const pushed = pushDir === undefined ? repo : await repoAt($, pushDir)
-      if (sha && pushed) startWatch($, pushed, `head_sha=${sha}`, 'git push', options)
-    } else if (options.isWatchOn && repo) {
+    // A push or a dispatch in another folder (`git -C ../other push`, `cd ../other && git push`)
+    // is of that folder's commit and repo: both are read there
+    const dir = isPush ? pushDir : dispatchDir
+    const where = await inFolder($, dir)
+    const from = dir === undefined ? undefined : startedIn
+    const repo = options.isWatchOn ? await repoAt($, where, from) : undefined
+    if (repo && isPush) {
+      const sha = await git($, [...where, 'rev-parse', 'HEAD'], from)
+      if (sha) startWatch($, repo, `head_sha=${sha}`, 'git push', options)
+    } else if (repo) {
       const since = new Date(Date.now() - 60_000).toISOString().slice(0, 19)
       startWatch($, repo, `event=workflow_dispatch&created=%3E%3D${since}`, 'gh workflow run', options)
     }
