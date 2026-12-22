@@ -318,3 +318,14 @@ test('a push or a dispatch after a cd watches the repo it went to', async ($, on
   await clock.advance(15_000)
   expect(watched().at(-1)).toContain('repos/acme/site/actions/runs?event=workflow_dispatch')
 })
+
+test('a dispatch with -R watches the repo it names', async ($, on) => {
+  const { asked, clock } = engine(on, { ...BILLED, 'repos/me/site/actions/runs?': { stdout: { workflow_runs: [] } } })
+  await $.command.run(command('refresh'))
+  await $.tool.call({ tool: 'Bash', command: 'gh workflow run ci.yml -R me/site' })
+  await clock.advance(15_000)
+
+  const watched = asked.filter(path => path.includes('/actions/runs?'))
+  expect(watched).toHaveLength(1)
+  expect(watched[0]).toContain('repos/me/site/actions/runs?event=workflow_dispatch')
+})

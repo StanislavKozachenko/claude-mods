@@ -284,6 +284,19 @@ export type Triggers = {
   pushDir?: string
   /** The folder that dispatch runs in when the line names one. */
   dispatchDir?: string
+  /** The `owner/name` that dispatch names itself: `gh workflow run ci.yml -R acme/site`. */
+  dispatchRepo?: string
+}
+
+/** The repo gh's `-R` / `--repo` names, before or after the command: `owner/name`, with a host before it or as a URL. */
+function repoOption(args: readonly string[]): string | undefined {
+  for (const [i, arg] of args.entries()) {
+    const value = arg === '-R' || arg === '--repo' ? args[i + 1] : /^(?:--repo=|-R=?)(.+)$/.exec(arg)?.[1]
+    const found = value === undefined ? undefined : /(?:^|\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(value)?.[1]
+    if (found !== undefined) return found
+  }
+
+  return undefined
 }
 
 /** `next` as seen from `dir`: `cd app && git -C ../site push` runs in `app/../site`. */
@@ -329,7 +342,9 @@ export function triggersOf(command: string, depth = 0, startDir?: string): Trigg
       let i = 0
       while (i < args.length && args[i]!.startsWith('-')) i += args[i]!.includes('=') ? 1 : 2
       if (args[i] === 'workflow' && args[i + 1] === 'run') {
+        const repo = repoOption(args)
         if (!found.isDispatch && here !== undefined) found.dispatchDir = here
+        if (!found.isDispatch && repo !== undefined) found.dispatchRepo = repo
         found.isDispatch = true
       }
     }
@@ -354,6 +369,7 @@ export function triggersOf(command: string, depth = 0, startDir?: string): Trigg
     for (const script of scripts) {
       const nested = triggersOf(script, depth + 1, here)
       if (!found.isDispatch && nested.dispatchDir !== undefined) found.dispatchDir = nested.dispatchDir
+      if (!found.isDispatch && nested.dispatchRepo !== undefined) found.dispatchRepo = nested.dispatchRepo
       found.isDispatch ||= nested.isDispatch
       if (!found.isPush && nested.pushDir !== undefined) found.pushDir = nested.pushDir
       found.isPush ||= nested.isPush

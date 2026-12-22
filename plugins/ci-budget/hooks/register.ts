@@ -413,7 +413,7 @@ export const register: Register = (on, raw) => {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const { isDispatch, isPush, pushDir, dispatchDir } = triggersOf(e.command)
+    const { isDispatch, isPush, pushDir, dispatchDir, dispatchRepo } = triggersOf(e.command)
     if (!isDispatch && !isPush) return next(e)
 
     const measured = await read($, snapshot)
@@ -434,7 +434,8 @@ export const register: Register = (on, raw) => {
     const dir = isPush ? pushDir : dispatchDir
     const where = await inFolder($, dir)
     const from = dir === undefined ? undefined : startedIn
-    const repo = options.isWatchOn ? await repoAt($, where, from) : undefined
+    const named = isPush ? undefined : dispatchRepo
+    const repo = options.isWatchOn ? (named ?? (await repoAt($, where, from))) : undefined
     if (repo && isPush) {
       const sha = await git($, [...where, 'rev-parse', 'HEAD'], from)
       if (sha) startWatch($, repo, `head_sha=${sha}`, 'git push', options)
