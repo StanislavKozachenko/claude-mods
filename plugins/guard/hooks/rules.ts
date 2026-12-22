@@ -295,6 +295,9 @@ export function outputAt(segment: Segment, index: number): Segment[] {
   return OUTPUTS.get(segment)?.get(index) ?? []
 }
 
+/** How a `$(…)` stands in its word: as it is written for `$(pwd)`, which names a folder. */
+const stand = (inner: readonly Segment[]) => (inner.length === 1 && inner[0]!.words[0] === 'pwd' ? '$(pwd)' : '$(…)')
+
 const keep = (into: WeakMap<Segment, Map<number, Segment[]>>, segment: Segment, inner: Segment[]) => {
   const byWord = into.get(segment) ?? new Map<number, Segment[]>()
   byWord.set(segment.words.length, [...(byWord.get(segment.words.length) ?? []), ...inner])
@@ -357,7 +360,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
     const inner = parseFrom(src, from, true)
     segments.push(...inner.segments)
     keep(OUTPUTS, current, inner.segments)
-    word += '$(…)'
+    word += stand(inner.segments)
     hasWord = true
     return inner.end
   }
@@ -369,7 +372,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
     const inner = parseBash(body)
     segments.push(...inner)
     keep(OUTPUTS, current, inner)
-    word += '$(…)'
+    word += stand(inner)
     hasWord = true
     return j
   }
@@ -556,14 +559,31 @@ const shortFlags = (args: string[]) => args.filter(arg => /^-[^-]/.test(arg)).jo
 const hasFlag = (args: string[], short: string, long: string) =>
   args.includes(long) || shortFlags(args).includes(short)
 
-/** A target an `rm -rf` must not reach: a root, a home, the whole project, an unset variable. */
+/** A path with its repeated slashes, `.` and `name/..` taken out: `//` is `/`, `./../x/..` is `..`. */
+function plainPath(path: string): string {
+  const root = /^\/+/.test(path) ? '/' : ''
+  const parts: string[] = []
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part === '..' && parts.length > 0 && parts.at(-1) !== '..') parts.pop()
+    else if (part !== '..' || root === '') parts.push(part)
+  }
+
+  // `./$f` with f unset is the folder it stands in, never the root as `$f/` is
+  if (path.startsWith('./') && parts[0]?.startsWith('$')) parts.unshift('.')
+
+  return root + parts.join('/') || (path === '' ? '' : '.')
+}
+
+/** A target an `rm -rf` must not reach: a root, a home, the whole project or a folder above it, an unset variable. */
 export function isDangerousTarget(target: string): boolean {
-  const t = normalize(target)
-  const p = t.length > 1 ? t.replace(/\/+$/, '') : t
+  const t = normalize(target).replaceAll('$(pwd)', '$PWD')
+  // `$DIR/` is `/` when DIR is unset, so its slash stays
+  const p = /^\$\{?\w+\}?\/*$/.test(t) ? t.replace(/\/+$/, '') : plainPath(t)
 
   return (
     /^(\/|\/\*|~|~\/\*|\$\{?HOME\}?(\/\*)?)$/.test(p) ||
-    /^(\.|\.\/\*|\*|\.\*|\.\.|\.\.\/\*)$/.test(p) ||
+    /^(\.|\*|\.\*|\.\.(\/\.\.)*(\/\*)?)$/.test(p) ||
     /^\/[^/]+(\/[^/]+)?(\/\*)?$/.test(p) ||
     /^(~|\$\{?HOME\}?)\/[^/]+$/.test(p) ||
     /^[A-Za-z]:(\/[^/]*)?$/.test(p) ||
@@ -621,6 +641,20 @@ export function checkDestructive(words: string[], rmMode: RmMode): Verdict | und
           words,
           'it force-pushes and can overwrite commits on the remote',
           'Use --force-with-lease, or ask the user.',
+        )
+      }
+    }
+    if (sub === 'push' && !rest.includes('--dry-run') && !rest.some(arg => /^-[^-o]*n/.test(arg))) {
+      const isDeleted =
+        rest.includes('--delete') || rest.includes('--mirror') || rest.some(arg => /^-[^-o]*d/.test(arg) || /^:[^:]/.test(arg))
+      if (isDeleted) {
+        return deny(
+          'git-push-delete',
+          words,
+          rest.includes('--mirror')
+            ? 'it overwrites the remote with the local refs and deletes the ones missing here'
+            : 'it deletes a branch or a tag on the remote',
+          'Ask the user to run it.',
         )
       }
     }
@@ -909,7 +943,7 @@ export function describePolicy(policy: Policy): string[] {
   const lines: string[] = []
   if (policy.destructive) {
     lines.push(
-      `destructive commands: rm -rf (${policy.rmMode === 'any' ? 'any target' : 'dangerous targets'}), git push --force, git reset --hard, git clean -f, chmod -R 777, mkfs/dd to devices, curl|sh`,
+      `destructive commands: rm -rf (${policy.rmMode === 'any' ? 'any target' : 'dangerous targets'}), git push --force, --delete and --mirror, git reset --hard, git clean -f, chmod -R 777, mkfs/dd to devices, curl|sh`,
     )
   }
   if (policy.secrets) lines.push(`secret files: ${SECRET_GLOBS.join(', ')} (except ${SECRET_EXCEPTIONS.join(', ')})`)
