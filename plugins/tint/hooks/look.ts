@@ -20,7 +20,12 @@ export type Rules = {
 export type Verdict = { isRisky: true; reason: string } | { isRisky: false; hue: number }
 
 export const DEFAULT_RULES: Rules = {
-  riskyBranches: ['main', 'master', 'release/*', 'hotfix/*', 'prod*', 'production'],
+  // `prod` whole or before a separator: `prod*` took `product-page` and `producer` too
+  riskyBranches: [
+    'main', 'master', 'release/*', 'hotfix/*',
+    'prod', 'prod-*', 'prod_*', 'prod/*',
+    'production', 'production-*', 'production_*', 'production/*',
+  ],
   riskyPaths: ['prod', 'production', 'deploy'],
   isDefaultBranchRisky: true,
 }

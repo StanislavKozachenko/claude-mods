@@ -67,6 +67,15 @@ describe('judge', () => {
     expect(verdict).toEqual({ isRisky: true, reason: 'branch release/3.1 matches release/*' })
   })
 
+  test('production branches warn by default, words that only start like one do not', async () => {
+    for (const branch of ['prod', 'PROD', 'prod-eu', 'prod_eu', 'prod/2026-12', 'production', 'production-eu', 'production_eu', 'production/eu']) {
+      expect([branch, judge(place({ branch }), DEFAULT_RULES).isRisky]).toEqual([branch, true])
+    }
+    for (const branch of ['product-page', 'products', 'producer/kafka', 'productionize', 'prods', 'feat/prod']) {
+      expect([branch, judge(place({ branch }), DEFAULT_RULES).isRisky]).toEqual([branch, false])
+    }
+  })
+
   test('the default branch warns by any name, unless turned off', async () => {
     const develop = place({ branch: 'develop', defaultBranch: 'develop' })
     expect(judge(develop, DEFAULT_RULES).isRisky).toBe(true)
