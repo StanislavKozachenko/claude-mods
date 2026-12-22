@@ -48,10 +48,10 @@ export function segments(path: string): string[] {
     .filter(part => part !== '' && !/^[a-z]:$/i.test(part))
 }
 
-/** The repository a remote URL names: `git@host:org/app.git` and `https://host/org/app` are both `app`. */
+/** The repository a remote names: `git@host:org/app.git`, `https://host/org/app` and `C:\git\app.git` are all `app`. */
 export function repoName(remote: string | null): string | undefined {
   if (!remote) return undefined
-  const last = remote.trim().replace(/\/+$/, '').split(/[/:]/).pop()
+  const last = remote.trim().replace(/[\\/]+$/, '').split(/[\\/:]/).pop()
 
   return last?.replace(/\.git$/i, '') || undefined
 }

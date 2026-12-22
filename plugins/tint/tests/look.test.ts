@@ -38,6 +38,8 @@ describe('segments and repoName', () => {
   test('names the repository from ssh and https remotes', async () => {
     expect(repoName('git@github.com:org/claude-mods.git')).toBe('claude-mods')
     expect(repoName('https://github.com/org/claude-mods/')).toBe('claude-mods')
+    expect(repoName('C:\\repos\\claude-mods.git')).toBe('claude-mods')
+    expect(repoName('\\\\server\\git\\claude-mods')).toBe('claude-mods')
     expect(repoName(null)).toBeUndefined()
   })
 })
