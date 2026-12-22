@@ -7,6 +7,9 @@ type Answer = { stdout?: unknown; stderr?: string; exitCode?: number }
 // path asked, a store and a clock; everything recorded.
 const engine = (on: On, routes: Record<string, Answer>) => {
   const asked: string[] = []
+  /** The folder each `git -C` was run from. */
+  const from: (string | undefined)[] = []
+  on('session.cwd', () => ({ value: '/work/app' }) as never)
   const store = new Map<string, unknown>()
   const clock = mock.clock(on, { now: Date.parse('2026-10-05T12:00:00Z') })
   on('store.get', (_$, e) => ({ value: store.get(e.key) }))
@@ -17,6 +20,7 @@ const engine = (on: On, routes: Record<string, Answer>) => {
   on('process.run', (_$, e) => {
     const key = e.argv[0] === 'gh' ? String(e.argv[2]) : e.argv.join(' ')
     asked.push(key)
+    if (key.startsWith('git -C')) from.push(e.init?.cwd)
     // The longest route the path starts with: `users/acme` is not `user`
     const route = Object.entries(routes)
       .filter(([prefix]) => key === prefix || key.startsWith(prefix.endsWith('?') ? prefix : `${prefix}?`) || key.startsWith(`${prefix}/`))
@@ -31,7 +35,7 @@ const engine = (on: On, routes: Record<string, Answer>) => {
     return { value: undefined } as never
   })
 
-  return { asked, statuses, clock }
+  return { asked, from, statuses, clock }
 }
 
 const ORG_REPO = {
@@ -284,4 +288,33 @@ test('and starts no watch when that folder has no GitHub remote', async ($, on) 
   await clock.advance(15_000)
 
   expect(asked.filter(path => path.includes('/actions/runs?'))).toEqual([])
+})
+
+test('a push or a dispatch after a cd watches the repo it went to', async ($, on) => {
+  const { asked, from, clock } = engine(on, {
+    ...BILLED,
+    'git -C ../site rev-parse HEAD': { stdout: 'def456\n' },
+    'git -C ../site remote get-url origin': { stdout: 'https://github.com/acme/site.git\n' },
+    'git -C /home/me/site rev-parse HEAD': { stdout: 'aaa111\n' },
+    'git -C /home/me/site remote get-url origin': { stdout: 'https://github.com/me/site.git\n' },
+    'repos/acme/site/actions/runs?': { stdout: { workflow_runs: [] } },
+    'repos/me/site/actions/runs?': { stdout: { workflow_runs: [] } },
+  })
+  mock.env(on, { HOME: '/home/me' })
+  await $.command.run(command('refresh'))
+  const watched = () => asked.filter(path => path.includes('/actions/runs?'))
+
+  await $.tool.call({ tool: 'Bash', command: 'cd ../site && git push' })
+  await clock.advance(15_000)
+  expect(watched()).toEqual(['repos/acme/site/actions/runs?head_sha=def456&per_page=30'])
+  // Not from where the cd left the session
+  expect(from).toEqual(['/work/app', '/work/app'])
+
+  await $.tool.call({ tool: 'Bash', command: 'cd ~/site && git push' })
+  await clock.advance(15_000)
+  expect(watched().at(-1)).toBe('repos/me/site/actions/runs?head_sha=aaa111&per_page=30')
+
+  await $.tool.call({ tool: 'Bash', command: 'cd ../site && gh workflow run ci.yml' })
+  await clock.advance(15_000)
+  expect(watched().at(-1)).toContain('repos/acme/site/actions/runs?event=workflow_dispatch')
 })

@@ -29,7 +29,12 @@ const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash'])
 const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{'])
 
 /** One simple command of a Bash line: its words, quotes removed, and the bodies of the heredocs it reads. */
-type Segment = { words: string[]; heredocs: string[] }
+type Segment = {
+  words: string[]
+  heredocs: string[]
+  /** The subshells it runs in, outermost first: a `cd` lasts to the end of its own. */
+  scope: readonly number[]
+}
 
 /**
  * Splits a Bash command line into simple commands and their words, the way
@@ -42,13 +47,14 @@ type Segment = { words: string[]; heredocs: string[] }
  * that reads it. Still a heuristic: no aliases, functions or expansions.
  */
 function parseBash(command: string): Segment[] {
-  return parseFrom(command, 0, false).segments
+  return parseFrom(command, 0, false, [], { last: 0 }).segments
 }
 
-function parseFrom(src: string, start: number, isSubstitution: boolean): { segments: Segment[]; end: number } {
+function parseFrom(src: string, start: number, isSubstitution: boolean, outer: readonly number[], ids: { last: number }): { segments: Segment[]; end: number } {
   const segments: Segment[] = []
   const pending: { delimiter: string; isTabStripped: boolean; into: Segment }[] = []
-  let current: Segment = { words: [], heredocs: [] }
+  let scope = outer
+  let current: Segment = { words: [], heredocs: [], scope }
   let word = ''
   let hasWord = false
   let depth = 0
@@ -61,11 +67,12 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
   const endSegment = () => {
     endWord()
     if (current.words.length > 0) segments.push(current)
-    current = { words: [], heredocs: [] }
+    current = { words: [], heredocs: [], scope }
   }
+  const enter = () => [...scope, ++ids.last]
   // `$(…)` from just after its `(`: resolves to the index of its `)`
   const substitute = (from: number) => {
-    const inner = parseFrom(src, from, true)
+    const inner = parseFrom(src, from, true, enter(), ids)
     segments.push(...inner.segments)
     word += '$(…)'
     hasWord = true
@@ -76,7 +83,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
     let j = from
     let body = ''
     for (; j < src.length && src[j] !== '`'; j++) body += src[j] === '\\' && j + 1 < src.length ? src[++j] : src[j]
-    segments.push(...parseBash(body))
+    segments.push(...parseFrom(body, 0, false, enter(), ids).segments)
     word += '$(…)'
     hasWord = true
     return j
@@ -141,7 +148,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
       endWord()
     } else if ((c === '<' || c === '>') && src[i + 1] === '(') {
       // `<(…)` and `>(…)`: a command line of its own, standing in the word as the file it is read from
-      const inner = parseFrom(src, i + 2, true)
+      const inner = parseFrom(src, i + 2, true, enter(), ids)
       segments.push(...inner.segments)
       word += `${c}(…)`
       hasWord = true
@@ -174,10 +181,16 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
     } else if (c === '(') {
       endSegment()
       depth++
+      scope = enter()
+      current.scope = scope
     } else if (c === ')') {
       endSegment()
       if (isSubstitution && depth === 0) return { segments, end: i }
-      depth = Math.max(0, depth - 1)
+      if (depth > 0) {
+        depth--
+        scope = scope.slice(0, -1)
+        current.scope = scope
+      }
     } else if (c === ';' || c === '|' || c === '&') {
       endSegment()
     } else {
@@ -261,8 +274,20 @@ export type Triggers = {
   isDispatch: boolean
   /** It runs a `git push` that sends something: not `--dry-run`. */
   isPush: boolean
-  /** The folder that push runs in when it names one: `../other` in `git -C ../other push`. */
+  /** The folder that push runs in when the line names one: `../other` in `git -C ../other push` and `cd ../other && git push`. */
   pushDir?: string
+  /** The folder that dispatch runs in when the line names one. */
+  dispatchDir?: string
+}
+
+/** `next` as seen from `dir`: `cd app && git -C ../site push` runs in `app/../site`. */
+const join = (dir: string | undefined, next: string) => (dir === undefined || /^(?:[\\/~]|[A-Za-z]:)/.test(next) ? next : `${dir}/${next}`)
+
+/** The folder a `cd` or `pushd` goes to; undefined when only the shell knows it: `cd -`, `cd "$DIR"`, `cd "$(…)"`. */
+function cdTarget(args: readonly string[]): string | undefined {
+  const target = args.find(arg => !/^-[A-Za-z@]|^--$/.test(arg)) ?? '~'
+
+  return target === '-' || target.includes('$') ? undefined : target
 }
 
 /**
@@ -271,26 +296,43 @@ export type Triggers = {
  * what a shell is handed (`bash -c "…"`, `eval`, a heredoc to `sh`). Text
  * that only mentions them is not a command, and asking for help runs nothing.
  */
-export function triggersOf(command: string, depth = 0): Triggers {
+export function triggersOf(command: string, depth = 0, startDir?: string): Triggers {
   const found: Triggers = { isDispatch: false, isPush: false }
+  // The folder each subshell is in, where a `cd` in it or around it named one
+  const dirs = new Map<string, string | undefined>([['', startDir]])
+  const dirIn = (scope: readonly number[]) => {
+    for (let n = scope.length; n > 0; n--) {
+      const key = scope.slice(0, n).join('.')
+      if (dirs.has(key)) return dirs.get(key)
+    }
+    return dirs.get('')
+  }
 
   for (const segment of parseBash(command)) {
+    const here = dirIn(segment.scope)
     const [program = '', ...args] = stripPrefixes(segment.words)
     const name = basename(program)
     const isHelp = args.includes('--help') || args.includes('-h')
 
+    if (name === 'cd' || name === 'pushd') {
+      const target = cdTarget(args)
+      if (target !== undefined) dirs.set(segment.scope.join('.'), join(here, target))
+    }
     if (name === 'gh' && !isHelp) {
       // `gh -R owner/repo workflow run`: an option before the command takes a value unless it has one in it
       let i = 0
       while (i < args.length && args[i]!.startsWith('-')) i += args[i]!.includes('=') ? 1 : 2
-      if (args[i] === 'workflow' && args[i + 1] === 'run') found.isDispatch = true
+      if (args[i] === 'workflow' && args[i + 1] === 'run') {
+        if (!found.isDispatch && here !== undefined) found.dispatchDir = here
+        found.isDispatch = true
+      }
     }
     if (name === 'git' && !isHelp) {
       let i = 0
-      let dir: string | undefined
+      let dir = here
       while (i < args.length && args[i]!.startsWith('-')) {
         // Each `-C` is relative to the one before it, as git reads them
-        if (args[i] === '-C' && args[i + 1] !== undefined) dir = dir === undefined || /^(?:[\\/~]|[A-Za-z]:)/.test(args[i + 1]!) ? args[i + 1] : `${dir}/${args[i + 1]}`
+        if (args[i] === '-C' && args[i + 1] !== undefined) dir = join(dir, args[i + 1]!)
         i += args[i] === '-C' || args[i] === '-c' ? 2 : 1
       }
       const rest = args.slice(i + 1)
@@ -304,7 +346,8 @@ export function triggersOf(command: string, depth = 0): Triggers {
     const inner = innerScript([program, ...args])
     const scripts = inner !== undefined ? [inner] : SHELLS.has(name) ? segment.heredocs : []
     for (const script of scripts) {
-      const nested = triggersOf(script, depth + 1)
+      const nested = triggersOf(script, depth + 1, here)
+      if (!found.isDispatch && nested.dispatchDir !== undefined) found.dispatchDir = nested.dispatchDir
       found.isDispatch ||= nested.isDispatch
       if (!found.isPush && nested.pushDir !== undefined) found.pushDir = nested.pushDir
       found.isPush ||= nested.isPush
