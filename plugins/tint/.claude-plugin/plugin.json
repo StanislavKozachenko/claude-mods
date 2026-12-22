@@ -16,7 +16,7 @@
       "multiple": true,
       "title": "Warning branches",
       "description": "Globs of branch names that get the warning tint (* is any run of characters)",
-      "default": ["main", "master", "release/*", "hotfix/*", "prod*", "production"]
+      "default": ["main", "master", "release/*", "hotfix/*", "prod", "prod-*", "prod_*", "prod/*", "production", "production-*", "production_*", "production/*"]
     },
     "defaultBranch": {
       "type": "boolean",
