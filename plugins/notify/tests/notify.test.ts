@@ -280,3 +280,41 @@ test('no second desktop notification when Claude Code showed its own', async ($,
   expect(pushes).toHaveLength(1)
   expect(toasts()).toEqual([])
 })
+
+const ASK = { tool: 'AskUserQuestion', questions: [{ question: 'Which database?' }] } as never
+
+// Holds an AskUserQuestion call until the test answers it, as the dialog does
+const holdQuestion = (on: On) => {
+  let answer = () => {}
+  const answered = new Promise<void>(resolve => (answer = resolve))
+  on('tool.call', { tool: 'AskUserQuestion' }, async () => {
+    await answered
+    return { result: { answers: {} } } as never
+  })
+
+  return () => answer()
+}
+
+test('a question still open sends a toast, whatever other calls did meanwhile', async ($, on) => {
+  const answer = holdQuestion(on)
+  const { clock, toasts } = engine(on)
+  const asked = $.tool.call(ASK)
+  await clock.advance(3_000)
+  // A subagent in the background, or a call made in parallel with the question
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await clock.advance(7_000)
+  expect(toasts()).toEqual([{ title: 'Claude Code · app', body: 'Question: Which database?' }])
+  answer()
+  await asked
+})
+
+test('a question answered within the delay sends none', async ($, on) => {
+  const answer = holdQuestion(on)
+  const { clock, toasts } = engine(on)
+  const asked = $.tool.call(ASK)
+  await clock.advance(3_000)
+  answer()
+  await asked
+  await clock.advance(20_000)
+  expect(toasts()).toEqual([])
+})

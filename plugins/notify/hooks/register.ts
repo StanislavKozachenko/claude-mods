@@ -7,8 +7,8 @@ let platform: Platform | undefined
 
 /**
  * Bumps whenever the person or the turn moves on (a prompt, a tool call
- * starting or ending, a turn starting or ending). A delayed toast is shown
- * only if nothing moved in the meantime: an answered prompt sends none.
+ * starting or ending, a turn starting or ending). A permission prompt's toast is
+ * shown only if nothing moved in the meantime: an answered prompt sends none.
  */
 let activity = 0
 
@@ -91,12 +91,17 @@ async function show($: EngineInterface, toast: Toast, channels: Channels): Promi
   return sent
 }
 
-/** Shows the notification after `delayMs`, unless something happened by then. */
-function showUnlessAnswered($: EngineInterface, toast: Toast, delayMs: number, channels: Channels) {
-  const mark = activity
+/** Shows the notification after `delayMs`, unless it was answered by then. */
+function showUnlessAnswered($: EngineInterface, toast: Toast, delayMs: number, channels: Channels, isAnswered: () => boolean) {
   $.clock.after(delayMs, () => {
-    if (activity === mark) void show($, toast, channels)
+    if (!isAnswered()) void show($, toast, channels)
   })
+}
+
+/** Whether anything happened since this was called: the sign that a permission prompt was answered. */
+function movedSinceNow(): () => boolean {
+  const mark = activity
+  return () => activity !== mark
 }
 
 /**
@@ -144,21 +149,25 @@ export const register: Register = (on, options) => {
 
   on('tool.call', async ($, e, next) => {
     activity += 1
-    // AskUserQuestion holds the call until the person answers
+    // AskUserQuestion holds the call until the person answers: only its own end
+    // answers it, not a call made in parallel or by a subagent meanwhile
+    let isOpen = true
     if (isOn('question') && String(e.tool) === 'AskUserQuestion') {
       const { questions } = e as { questions?: { question?: unknown }[] }
       const question = questions?.[0]?.question
-      showUnlessAnswered($, questionToast(await $.session.cwd(), typeof question === 'string' ? question : ''), delayMs, channels)
+      showUnlessAnswered($, questionToast(await $.session.cwd(), typeof question === 'string' ? question : ''), delayMs, channels, () => !isOpen)
     }
-    const ran = await next(e)
-    activity += 1
-
-    return ran
+    try {
+      return await next(e)
+    } finally {
+      isOpen = false
+      activity += 1
+    }
   })
 
   on('classic.Notification', async ($, e, next) => {
     if (isOn('permission') && e.notification_type === 'permission_prompt') {
-      showUnlessAnswered($, permissionToast(await $.session.cwd(), e.message), delayMs, channels)
+      showUnlessAnswered($, permissionToast(await $.session.cwd(), e.message), delayMs, channels, movedSinceNow())
     }
 
     return next(e)
