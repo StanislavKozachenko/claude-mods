@@ -1,6 +1,6 @@
 {
   "name": "redact",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Keeps secrets that tools print (keys, tokens, passwords, private keys) out of what the model reads and the next request sends",
   "author": {
     "name": "Stanislav Kozachenko",
