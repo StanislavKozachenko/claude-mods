@@ -25,6 +25,9 @@ const PREFIXES: Record<string, ReadonlySet<string>> = {
 /** Shells whose `-c` string, or heredoc, is a command line of its own. */
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash'])
 
+/** A redirection's operator, a word of its own: `>`, `2>`, `&>>`, `<`, `3<>`, `2>&`. */
+const REDIRECT = /^(?:\d*|&)(?:>>?\|?|<>?)&?$/
+
 /** Reserved words a command may follow: `then rm -rf ~`, `do git push -f`, `{ git reset --hard`, `! rm -rf /`. */
 const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{'])
 
@@ -192,8 +195,9 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
 
 /**
  * Drops wrappers (`sudo -u x`, `env A=1`, `VAR=1`, `nohup`, `timeout 5`) and
- * the reserved words a command follows (`then`, `do`, `else`, `{`, `!`) to
- * reach the program and its arguments.
+ * the reserved words a command follows (`then`, `do`, `else`, `{`, `!`) and
+ * the redirections written before it (`2>/dev/null git push`) to reach the
+ * program and its arguments.
  */
 function stripPrefixes(words: string[]): string[] {
   const rest = [...words]
@@ -206,6 +210,8 @@ function stripPrefixes(words: string[]): string[] {
 
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first) || KEYWORDS.has(first)) {
       rest.shift()
+    } else if (REDIRECT.test(first) || first === '<<<') {
+      rest.splice(0, 2)
     } else if (name === 'env') {
       rest.shift()
       while (rest[0] !== undefined && (rest[0].startsWith('-') || rest[0].includes('='))) rest.shift()
