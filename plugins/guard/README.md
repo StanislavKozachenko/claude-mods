@@ -21,7 +21,7 @@ Settings `permissions.deny` rules match command prefixes, so `cd app && rm -rf ~
 | `git-clean` | `git clean -f…` | `git clean -n` |
 | `chmod-777` | `chmod -R 777` | `chmod 755 file` |
 | `disk-write` | `mkfs*`, `dd of=/dev/…` | `dd of=./disk.img` |
-| `pipe-to-shell` | `curl … \| sh`, `wget … \| sudo bash`, `curl … \| /bin/bash -s`, `curl … \| tee install.sh \| sh`, `bash <(curl …)`, `sh < <(curl …)`, `source <(curl …)`, `bash -c "$(curl …)"`, `eval "$(curl …)"` | `curl -o install.sh …`, `curl … \| jq .`, `diff <(curl …) <(curl …)`, `eval "$(ssh-agent -s)"` |
+| `pipe-to-shell` | `curl … \| sh`, `wget … \| sudo bash`, `curl … \| /bin/bash -s`, `curl … \| tee install.sh \| sh`, `cat <(curl …) \| sh`, `curl … \| source /dev/stdin`, `bash <(curl …)`, `sh < <(curl …)`, `source <(curl …)`, `bash -c "$(curl …)"`, `eval "$(curl …)"` | `curl -o install.sh …`, `curl … \| jq .`, `curl … \| bash import.sh`, `diff <(curl …) <(curl …)`, `eval "$(ssh-agent -s)"` |
 | `fork-bomb` | `:(){ :\|:& };:` | |
 
 **Secret files**: `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa`, `id_ed25519` and friends, `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `.aws/credentials`, `.docker/config.json`, direnv's `.envrc`, `.pgpass`, `.my.cnf`, `.htpasswd`, keystores (`*.jks`, `*.keystore`), and CLI tokens: `.kube/config`, GitHub CLI's `hosts.yml`, `.vault-token`, Terraform's `.terraformrc` and `credentials.tfrc.json`, gcloud's `application_default_credentials.json` and `credentials.db`, Azure CLI's `msal_token_cache.json`, `.cargo/credentials`, `.gem/credentials` and your own `.gradle/gradle.properties`; except `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and `*.pub`.

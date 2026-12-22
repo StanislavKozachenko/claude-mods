@@ -743,13 +743,28 @@ function scriptOutput(segment: Segment, name: string, words: readonly string[]):
   return at < 0 ? [] : outputAt(segment, at + segment.words.length - words.length)
 }
 
+/** Names of the input a pipe feeds: `source /dev/stdin`. */
+const STDIN = /^(?:\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/
+
+/** A download that comes through a pipe: a command in it, or one it was given to read (`cat <(curl …) | sh`). */
+function pipedDownload(segment: Segment): Segment | undefined {
+  for (const source of pipedFrom(segment)) {
+    const found = isDownload(source) ? source : [...(READS.get(source)?.values() ?? [])].flat().find(isDownload)
+    if (found) return found
+  }
+
+  return undefined
+}
+
 /**
  * A shell that runs what a download prints: fed through a pipe (`curl … | sh`,
- * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`), as a
- * process substitution in place of its script or its input (`bash <(curl …)`,
+ * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`,
+ * `cat <(curl …) | sh`, `curl … | source /dev/stdin`), as a process
+ * substitution in place of its script or its input (`bash <(curl …)`,
  * `sh < <(curl …)`, `source <(curl …)`), or as the script itself
  * (`bash -c "$(curl …)"`, `eval "$(curl …)"`). A shell given a script of its
- * own (`sh -c '…'`, `bash build.sh <(curl …)`) does not run what it reads.
+ * own (`sh -c '…'`, `bash build.sh <(curl …)`, `curl … | bash build.sh`) does
+ * not run what it reads.
  */
 function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefined {
   const name = basename(words[0] ?? '')
@@ -772,7 +787,9 @@ function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefine
   const substituted = words[script]?.startsWith('<(…)') ? read.find(isDownload) : undefined
   if (substituted) return run(substituted, `${words[0]} <(${substituted.words.join(' ')})`)
 
-  const piped = isSourced ? undefined : pipedFrom(segment).find(isDownload)
+  // A shell given a file runs that, and the pipe is its input: `curl … | sh build.sh`
+  const isPipeRun = script < 0 ? !isSourced : STDIN.test(words[script]!)
+  const piped = isPipeRun ? pipedDownload(segment) : undefined
 
   return piped ? run(piped, `${piped.words.join(' ')} | ${words.join(' ')}`) : undefined
 }
