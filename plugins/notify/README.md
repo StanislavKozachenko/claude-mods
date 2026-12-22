@@ -4,7 +4,7 @@ Notifications that say what happened, for when you switch away during a long tur
 
 | When | Notification |
 | --- | --- |
-| A turn longer than `minSeconds` finished | **Claude Code · my-app**: Done in 2m 3s: All 42 tests pass. |
+| A turn longer than `minSeconds` finished | **Claude Code · my-app**: Done in 2m 3s: All 42 tests pass. (`Stopped by an error after 2m 3s` or `Refused after 2m 3s` when it ended that way) |
 | A permission prompt is still waiting after `permissionDelaySeconds` | **Claude Code · my-app**: Needs permission: Claude needs your permission to use Bash |
 | Claude asked a question (`AskUserQuestion`) and it is still open after the same delay | **Claude Code · my-app**: Question: Which database should the migration target? |
 | The repo owner's Actions usage reached `budgetPercent` of its included minutes, and again at 100% (needs [ci-budget](../ci-budget)) | **Claude Code · my-app**: Actions budget: acme has used 85% of its included minutes this month (1700 of 2000 minutes) |
