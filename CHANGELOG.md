@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [ci-budget 0.2.3] - 2026-12-22
+
+### Fixed
+
+- watch the repo a dispatch names with -R (#209)
+- watch the repo a cd before the push or the dispatch leads to (#193)
+- find a push or a dispatch after a leading redirection (#191)
+
+---
+
 ## [redact 0.4.0] - 2026-12-22
 
 ### Added
