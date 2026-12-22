@@ -127,7 +127,9 @@ jobs:
           RESULTS: ${{ toJson(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          if echo "$RESULTS" | grep -qE '"(failure|cancelled)"'; then
-            echo "::error::A required job failed or was cancelled."
+          # Anything else fails: `failure`, `cancelled`, and `abandoned`, a job no
+          # runner ever took
+          if ! echo "$RESULTS" | jq -e 'length > 0 and all(. == "success" or . == "skipped")' > /dev/null; then
+            echo "::error::A required job did not succeed."
             exit 1
           fi
