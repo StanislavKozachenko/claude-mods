@@ -14,9 +14,9 @@ Settings `permissions.deny` rules match command prefixes, so `cd app && rm -rf ~
 
 | Rule | Blocks | Lets through |
 | --- | --- | --- |
-| `rm-rf` | `rm` recursive + force on `/`, `~`, `$HOME`, `.`, `..`, `../..`, `$(pwd)`, `*`, `/usr`, `/home/me`, `C:/`, a bare `$VAR/`, however it is spelled (`//`, `src/../..`) | `rm -rf node_modules`, `rm -rf ./dist`, `rm -rf "${OUT:?}/"` |
+| `rm-rf` | `rm` recursive + force on `/`, `~`, `$HOME`, `.`, `..`, `../..`, `$(pwd)`, `$(git rev-parse --show-toplevel)`, `*`, `/usr`, `/home/me`, `C:/`, a bare `$VAR/`, however it is spelled (`//`, `src/../..`) | `rm -rf node_modules`, `rm -rf ./dist`, `rm -rf "${OUT:?}/"` |
 | `git-force-push` | `--force`, `-f`, `-fu`, `+refspec` | `--force-with-lease` |
-| `git-push-delete` | `git push --delete` / `-d`, `git push origin :branch`, `--mirror`, on any branch or tag, as a force push is | `--dry-run`, `git push origin HEAD:main`, `git branch -d` |
+| `git-push-delete` | `git push --delete` / `-d`, `git push origin :branch`, `--mirror`, `--prune` with `--all`, `--tags` or a `*` refspec, on any branch or tag, as a force push is | `--dry-run`, `git push origin HEAD:main`, `git branch -d` |
 | `git-reset-hard` | `git reset --hard` | `--soft`, `--mixed` |
 | `git-clean` | `git clean -f…` | `git clean -n` |
 | `chmod-777` | `chmod -R 777` | `chmod 755 file` |

@@ -301,8 +301,15 @@ export function outputAt(segment: Segment, index: number): Segment[] {
   return OUTPUTS.get(segment)?.get(index) ?? []
 }
 
-/** How a `$(…)` stands in its word: as it is written for `$(pwd)`, which names a folder. */
-const stand = (inner: readonly Segment[]) => (inner.length === 1 && inner[0]!.words[0] === 'pwd' ? '$(pwd)' : '$(…)')
+const TOPLEVEL = '$(git rev-parse --show-toplevel)'
+
+/** How a `$(…)` stands in its word: as it is written for `$(pwd)` and `$(git rev-parse --show-toplevel)`, which name a folder. */
+const stand = (inner: readonly Segment[]) => {
+  const words = inner.length === 1 ? inner[0]!.words : []
+  if (words[0] === 'pwd') return '$(pwd)'
+
+  return `$(${words.slice(0, 3).join(' ')})` === TOPLEVEL ? TOPLEVEL : '$(…)'
+}
 
 /** What a backslash and a letter stand for in `$'…'`; the rest (`\\`, `\'`) stand for themselves. */
 const ANSI_ESCAPES: Record<string, string> = { n: '\n', r: '\r', t: '\t' }
@@ -611,7 +618,7 @@ function plainPath(path: string): string {
 
 /** A target an `rm -rf` must not reach: a root, a home, the whole project or a folder above it, an unset variable. */
 export function isDangerousTarget(target: string): boolean {
-  const t = normalize(target).replaceAll('$(pwd)', '$PWD')
+  const t = normalize(target).replaceAll('$(pwd)', '$PWD').replaceAll(TOPLEVEL, '$PWD')
   // `$DIR/` is `/` when DIR is unset, so its slash stays
   const p = /^\$\{?\w+\}?\/*$/.test(t) ? t.replace(/\/+$/, '') : plainPath(t)
 
@@ -676,15 +683,19 @@ export function checkDestructive(words: string[], rmMode: RmMode): Verdict | und
       }
     }
     if (sub === 'push' && !rest.includes('--dry-run') && !rest.some(arg => /^-[^-o]*n/.test(arg))) {
+      // `--prune` deletes what a whole set of refs is missing here; with one branch, or none named, it deletes nothing
+      const isPruned = rest.includes('--prune') && rest.some(arg => /^--(?:all|branches|tags)$/.test(arg) || /^[^-].*\*/.test(arg))
       const isDeleted =
         rest.includes('--delete') || rest.includes('--mirror') || rest.some(arg => /^-[^-o]*d/.test(arg) || /^:[^:]/.test(arg))
-      if (isDeleted) {
+      if (isDeleted || isPruned) {
         return deny(
           'git-push-delete',
           words,
           rest.includes('--mirror')
             ? 'it overwrites the remote with the local refs and deletes the ones missing here'
-            : 'it deletes a branch or a tag on the remote',
+            : isPruned
+              ? 'it deletes the branches or tags on the remote that are missing here'
+              : 'it deletes a branch or a tag on the remote',
           'Ask the user to run it.',
         )
       }
