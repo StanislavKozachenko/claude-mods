@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [ci-budget 0.2.4] - 2026-12-23
+
+### Fixed
+
+- block and remind only for runs the measured owner pays for (#226)
+- find a push or a dispatch in a here-string, after env -u and git --git-dir (#218)
+
+---
+
 ## [guard 0.5.0] - 2026-12-23
 
 ### Added
