@@ -18,7 +18,7 @@ jobs:
     name: Detect changed mods
     runs-on: ubuntu-latest
     outputs:
-      mods: ${{ steps.detect.outputs.mods }}
+      checks: ${{ steps.detect.outputs.checks }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,7 +54,14 @@ jobs:
 
           json=$(printf '%s\n' $mods | jq -R . | jq -sc 'map(select(length > 0))')
           echo "Mods to check: $json"
-          echo "mods=$json" >> "$GITHUB_OUTPUT"
+
+          # A job per mod and platform, but one macOS job for all of them: few
+          # macOS runners are to be had at once, and a job that gets none in 15
+          # minutes is cancelled, which fails the run.
+          checks=$(jq -c '
+            [.[] as $mod | ("ubuntu-latest", "windows-latest") | { mods: $mod, os: . }]
+            + (if length > 0 then [{ mods: join(" "), os: "macos-latest" }] else [] end)' <<< "$json")
+          echo "checks=$checks" >> "$GITHUB_OUTPUT"
 
   marketplace:
     name: Marketplace
@@ -71,15 +78,14 @@ jobs:
   # Each platform's build has its own set of built-in tools (Linux has no Grep),
   # so a mod is type-checked and tested on every platform it runs on.
   mods:
-    name: Mod (${{ matrix.mod }}, ${{ matrix.os }})
+    name: Mod (${{ matrix.mods }}, ${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.mods != '[]'
+    if: needs.changes.outputs.checks != '[]'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        mod: ${{ fromJson(needs.changes.outputs.mods) }}
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include: ${{ fromJson(needs.changes.outputs.checks) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -87,7 +93,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
-      - run: npm run check -- --no-market ${{ matrix.mod }}
+      - run: npm run check -- --no-market ${{ matrix.mods }}
 
   pr-title:
     name: PR title
