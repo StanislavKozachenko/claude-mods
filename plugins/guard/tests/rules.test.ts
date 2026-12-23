@@ -39,11 +39,13 @@ describe('rm -rf', () => {
       'rm -rf `pwd`',
       'sudo rm -rf $(pwd -P)/*',
       'cd app && rm -rf "$(pwd)/.."',
+      'rm -rf $(git rev-parse --show-toplevel)',
+      'rm -rf "$(git rev-parse --show-toplevel 2>/dev/null)"/*',
     ]) {
       expect([command, ruleOf(command)]).toEqual([command, 'rm-rf'])
     }
     expect(checkCommand('rm -rf "$(pwd)"', policy)?.reason).toBe('it force-deletes $(pwd) recursively')
-    for (const command of ['rm -rf ../dist', 'rm -rf ../../dist', 'rm -rf "$(pwd)/dist"', 'rm -rf "$(mktemp -d)"', 'rm -rf .//dist//', 'rm -rf "./$NAME"', 'rm -rf src/../dist']) {
+    for (const command of ['rm -rf ../dist', 'rm -rf ../../dist', 'rm -rf "$(pwd)/dist"', 'rm -rf "$(git rev-parse --show-toplevel)/dist"', 'rm -rf "out/$(git rev-parse --short HEAD)"', 'rm -rf "$(mktemp -d)"', 'rm -rf .//dist//', 'rm -rf "./$NAME"', 'rm -rf src/../dist']) {
       expect([command, ruleOf(command)]).toEqual([command, undefined])
     }
   })
@@ -95,6 +97,10 @@ describe('git', () => {
       'git push -qd origin feat/x',
       'git push --mirror',
       'git -C repo push --mirror backup',
+      'git push --prune --all origin',
+      'git push --all --prune',
+      'git push --prune --tags origin',
+      "git push --prune origin 'refs/heads/*:refs/heads/*'",
       'git push origin :main',
       'git push origin main :refs/tags/v1',
     ]) {
@@ -109,6 +115,10 @@ describe('git', () => {
       'git push --dry-run --delete origin main',
       'git push -nd origin main',
       'git push --follow-tags',
+      'git push --prune origin main',
+      'git push --prune --dry-run --all origin',
+      'git push --all origin',
+      'git fetch --prune --all',
       'git branch -d feat/x',
       'git branch --delete feat/x',
     ]) {
