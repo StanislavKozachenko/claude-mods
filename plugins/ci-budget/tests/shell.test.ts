@@ -22,6 +22,9 @@ describe('triggersOf', () => {
       'echo "pushed $(git push 2>&1 | tail -1)"',
       "bash <<'EOF'\ngit push\nEOF",
       '2>/dev/null git push',
+      'bash <<< "git push"',
+      'env -u DEBUG git push',
+      "git commit -m $'fix: don\\'t retry' && git push",
       '>push.log 2>&1 git push origin main',
     ]) {
       expect([command, triggersOf(command)]).toEqual([command, PUSH])
@@ -36,6 +39,8 @@ describe('triggersOf', () => {
       'GH_TOKEN=x gh workflow run ci.yml',
       'eval "gh workflow run ci.yml"',
       '< inputs.json gh workflow run ci.yml --json',
+      'bash <<< "gh workflow run ci.yml"',
+      'env -u GH_TOKEN gh workflow run ci.yml',
     ]) {
       expect([command, triggersOf(command)]).toEqual([command, DISPATCH])
     }
@@ -48,6 +53,8 @@ describe('triggersOf', () => {
     expect(triggersOf('git -C libs -C ui push')).toEqual({ ...PUSH, pushDir: 'libs/ui' })
     expect(triggersOf('git -C libs -C /srv/app push')).toEqual({ ...PUSH, pushDir: '/srv/app' })
     expect(triggersOf('npm test && bash -c "git -C ../other push"')).toEqual({ ...PUSH, pushDir: '../other' })
+    expect(triggersOf('git --git-dir ../other/.git --work-tree ../other push')).toEqual({ ...PUSH, pushDir: '../other/.git' })
+    expect(triggersOf('git --git-dir=/srv/app/.git push')).toEqual({ ...PUSH, pushDir: '/srv/app/.git' })
     // The folder of a command that is not a push is not one
     expect(triggersOf('git -C ../other status && git push')).toEqual(PUSH)
     expect(triggersOf('git -C ../other push --dry-run')).toEqual(NONE)
@@ -114,6 +121,8 @@ describe('triggersOf', () => {
       "cat > notes.md <<EOF\ngit push\ngh workflow run ci.yml\nEOF",
       'npm test # then git push',
       'git log --grep "git push"',
+      'cat <<< "git push"',
+      "git commit -m $'docs: don\\'t forget\\n\\ngit push; gh workflow run ci.yml'",
       'git stash push -m wip',
       'git config alias.p push',
       'gh workflow list',
