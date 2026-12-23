@@ -117,6 +117,32 @@ describe('git', () => {
   })
 })
 
+describe('what stands before a command', () => {
+  test('options that take a value, of env and of git', async () => {
+    for (const [command, rule] of [
+      ['env -u DEBUG git push --force', 'git-force-push'],
+      ['env -i -u DEBUG PATH=/bin rm -rf ~', 'rm-rf'],
+      ['env -C app git reset --hard', 'git-reset-hard'],
+      ['env --unset DEBUG cat .env', 'secret-file'],
+      ['git --git-dir app/.git --work-tree app reset --hard', 'git-reset-hard'],
+      ['git --git-dir=app/.git push --force', 'git-force-push'],
+      ['git --git-dir app/.git show HEAD:.env', 'secret-file'],
+    ] as const) {
+      expect([command, ruleOf(command)]).toEqual([command, rule])
+    }
+    for (const command of ['env -u DEBUG npm test', 'git --git-dir app/.git --work-tree app status', 'git --git-dir app/.git push']) {
+      expect([command, ruleOf(command)]).toEqual([command, undefined])
+    }
+  })
+
+  test("a $'…' word ends at its own quote, not at an escaped one", async () => {
+    expect(ruleOf("git commit -m $'fix: don\\'t retry' && git push --force")).toBe('git-force-push')
+    expect(ruleOf("git commit -m $'fix: don\\'t retry\\n\\nNo git push --force; rm -rf ~'")).toBeUndefined()
+    expect(ruleOf("bash -c $'cd app\\nrm -rf ~'")).toBe('rm-rf')
+    expect(parseBash("echo $'a\\tb\\\\' c")[0]!.words).toEqual(['echo', 'a\tb\\', 'c'])
+  })
+})
+
 describe('other destructive commands', () => {
   test('are blocked', async () => {
     expect(ruleOf('chmod -R 777 .')).toBe('chmod-777')
