@@ -861,29 +861,63 @@ function attachedValue(name: string, arg: string): string | undefined {
   return at < 0 || at === arg.length - 1 ? undefined : arg.slice(at + 1)
 }
 
-/** Options with which `git diff` and `git show` name files and do not print what is in them. */
+/** Options with which `git diff`, `git show` and `git log` name files and do not print what is in them. */
 const NO_CONTENT = /^(?:--(?:stat|numstat|shortstat|dirstat|summary|name-only|name-status|no-patch|quiet)(?:=.*)?|-s)$/
 
-/** The files whose content `git show` or `git diff` prints: `HEAD:.env`, `:0:.env`, `-- .env`. */
-function gitPrinted(args: readonly string[]): string[] {
-  const { sub, rest } = gitCommand(args)
-  if (sub !== 'show' && sub !== 'diff') return []
-  if (rest.some(arg => NO_CONTENT.test(arg)) && !rest.some(arg => /^(?:-p|-u|--patch|--patch-with-stat)$/.test(arg))) return []
+/** Options that print the changes themselves: `git log` needs one, `git diff --stat` prints them again with one. */
+const PATCH = /^(?:-p|-u|-U\d+|--unified=.*|--patch|--patch-with-stat|--patch-with-raw|--binary|-c|--cc)$/
 
-  return rest.flatMap((arg, at) => {
-    // An option, the text `-S` and `-G` look for, and `:!.env`, which keeps a file out
-    if (arg.startsWith('-') || /^-[SGO]$/.test(rest[at - 1] ?? '') || /^:(?:[!^]|\([^)]*\bexclude\b)/.test(arg)) return []
+/** Options whose next word is no file: the text `-S` and `-G` look for, a message, a date. */
+const TEXT_VALUED = /^(?:-[SGOn]|--(?:grep|author|committer|since|until|after|before|format|date|max-count|skip))$/
+
+/** `git grep`'s options that take a value in the next word, and the ones that print no line of a file. */
+const GREP_VALUED = /^(?:-[ABCmefO]|--(?:max-depth|max-count|threads|context|after-context|before-context))$/
+const GREP_NO_CONTENT = /^(?:-[A-Za-z]*[lLcq][A-Za-z]*|--(?:files-with-matches|files-without-match|name-only|count|quiet))$/
+
+/** The files among git's arguments: `.env`, and what is inside a revision or a pathspec, as in `HEAD:.env`. */
+function gitFiles(args: readonly string[], valued: RegExp): string[] {
+  return args.flatMap((arg, at) => {
+    // An option, its value, and `:!.env`, which keeps a file out
+    if (arg.startsWith('-') || valued.test(args[at - 1] ?? '') || /^:(?:[!^]|\([^)]*\bexclude\b)/.test(arg)) return []
     const inside = /^(?::\([^)]*\)|[^:]*:(?:[0-3]:)?)(.+)$/.exec(arg)?.[1]
     return inside === undefined ? [arg] : [arg, inside]
   })
 }
 
-/** The local files `aws s3 cp` and `mv` upload: what stands before the bucket. */
-function s3Uploads(args: readonly string[]): string[] {
+/** The files a git command prints: `show HEAD:.env`, `diff .env`, `log -p .env`, `blame .env`, `cat-file -p HEAD:.env`, `grep KEY -- .env`. */
+function gitPrinted(args: readonly string[]): string[] {
+  const { sub, rest } = gitCommand(args)
+
+  if (sub === 'show' || sub === 'diff') {
+    return rest.some(arg => NO_CONTENT.test(arg)) && !rest.some(arg => PATCH.test(arg)) ? [] : gitFiles(rest, TEXT_VALUED)
+  }
+  if (sub === 'log') {
+    // `-L 1,5:.env` and `-L1,5:.env` print the lines without -p
+    const ranges = rest.flatMap((arg, at) => (rest[at - 1] === '-L' ? [arg] : /^-L./.test(arg) ? [arg.slice(2)] : []))
+    return [...gitFiles(ranges, TEXT_VALUED), ...(rest.some(arg => PATCH.test(arg)) ? gitFiles(rest, TEXT_VALUED) : [])]
+  }
+  if (sub === 'blame' || sub === 'annotate') return gitFiles(rest, TEXT_VALUED)
+  if (sub === 'cat-file') {
+    // `-t`, `-s` and `-e` tell the type, the size and whether it is there
+    return rest.some(arg => /^-[tse]$/.test(arg)) ? [] : gitFiles(rest, TEXT_VALUED)
+  }
+  if (sub === 'grep') {
+    if (rest.some(arg => GREP_NO_CONTENT.test(arg))) return []
+    // The first plain argument is the pattern, unless -e or -f gives it
+    const pattern = rest.some(arg => /^-[ef]/.test(arg)) ? -1 : rest.findIndex((arg, at) => !arg.startsWith('-') && !GREP_VALUED.test(rest[at - 1] ?? ''))
+    return gitFiles(rest.slice(pattern + 1), GREP_VALUED)
+  }
+
+  return []
+}
+
+/** The files `aws s3 cp` and `mv` upload, what stands before the bucket, and one in a bucket they print: `s3://b/.env -`. */
+function s3Sent(args: readonly string[]): string[] {
   const at = args.indexOf('s3')
   if (at < 0 || !/^(?:cp|mv)$/.test(args[at + 1] ?? '')) return []
   const rest = args.slice(at + 2)
   const bucket = rest.findIndex(arg => arg.startsWith('s3://'))
+  if (bucket >= 0 && /^(?:-|\/dev\/(?:stdout|stderr|tty))$/.test(rest[bucket + 1] ?? '')) return [rest[bucket]!]
   // A bucket in a variable: the first plain argument is the source
   const end = bucket < 0 ? rest.findIndex(arg => !arg.startsWith('-')) + 1 : bucket
 
@@ -950,7 +984,7 @@ function checkLeadingRedirects(head: readonly string[], policy: Policy): Verdict
 export function checkSecretMentions(words: string[], policy: Policy): Verdict | undefined {
   const [program = '', ...args] = words
   const name = basename(program)
-  for (const file of name === 'git' ? gitPrinted(args) : name === 'aws' ? s3Uploads(args) : []) {
+  for (const file of name === 'git' ? gitPrinted(args) : name === 'aws' ? s3Sent(args) : []) {
     const verdict = checkWord(file, policy)
     if (verdict) return { ...verdict, subject: words.join(' ') }
   }
