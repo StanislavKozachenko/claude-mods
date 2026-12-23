@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [notify 0.3.3] - 2026-12-23
+
+### Fixed
+
+- follow a permission prompt by the call it is for (#222)
+
+---
+
 ## [ci-budget 0.2.4] - 2026-12-23
 
 ### Fixed
