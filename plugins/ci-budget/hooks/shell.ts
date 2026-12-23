@@ -22,6 +22,15 @@ const PREFIXES: Record<string, ReadonlySet<string>> = {
   stdbuf: new Set(['-i', '-o', '-e']),
 }
 
+/** `env`'s options that take a value in the next word: `env -u DEBUG cmd`. */
+const ENV_VALUED = new Set(['-u', '--unset', '-C', '--chdir'])
+
+/** git's own options that take a value in the next word: `git -C app push`, `git --git-dir app/.git push`. */
+const GIT_VALUED = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'])
+
+/** What a backslash and a letter stand for in `$'…'`; the rest (`\\`, `\'`) stand for themselves. */
+const ANSI_ESCAPES: Record<string, string> = { n: '\n', r: '\r', t: '\t' }
+
 /** Shells whose `-c` string, or heredoc, is a command line of its own. */
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash'])
 
@@ -43,7 +52,8 @@ type Segment = {
  * Splits a Bash command line into simple commands and their words, the way
  * Bash quotes: separators (`;`, `&&`, `||`, `|`, `&`, newlines, parentheses)
  * and comments count outside quotes only; inside single quotes everything is
- * text, inside double quotes only `$(…)` and backticks run. Each `$(…)` and
+ * text (in `$'…'` with backslash escapes), inside double quotes only `$(…)`
+ * and backticks run. Each `$(…)` and
  * backtick body is a command line of its own, its commands listed with the
  * rest, and stands in its word as `$(…)`; a process substitution does the
  * same as `<(…)` or `>(…)`. A heredoc's body is data, kept on the command
@@ -62,13 +72,21 @@ function parseFrom(src: string, start: number, isSubstitution: boolean, outer: r
   let hasWord = false
   let depth = 0
 
+  // The word after `<<<` is a here-string: a shell reads it as script, as it does a heredoc
+  let isHereString = false
+
   const endWord = () => {
-    if (hasWord) current.words.push(word)
+    if (hasWord) {
+      current.words.push(word)
+      if (isHereString) current.heredocs.push(word)
+      isHereString = false
+    }
     word = ''
     hasWord = false
   }
   const endSegment = () => {
     endWord()
+    isHereString = false
     if (current.words.length > 0) segments.push(current)
     current = { words: [], heredocs: [], scope }
   }
@@ -143,6 +161,13 @@ function parseFrom(src: string, start: number, isSubstitution: boolean, outer: r
       i = j
     } else if (c === '$' && src[i + 1] === '(') {
       i = substitute(i + 2)
+    } else if (c === '$' && src[i + 1] === "'") {
+      // `$'it\'s'`: a backslash escapes in it, the closing quote too
+      hasWord = true
+      for (i += 2; i < src.length && src[i] !== "'"; i++) {
+        if (src[i] === '\\' && i + 1 < src.length) word += ANSI_ESCAPES[src[++i]!] ?? src[i]
+        else word += src[i]
+      }
     } else if (c === '`') {
       i = backtick(i + 1)
     } else if (c === '#' && !hasWord) {
@@ -177,6 +202,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean, outer: r
         pending.push({ delimiter: delimiter.replace(/['"\\]/g, ''), isTabStripped, into: current })
       } else {
         current.words.push(op)
+        isHereString = op === '<<<'
       }
     } else if (c === '\n') {
       endSegment()
@@ -227,7 +253,10 @@ function stripPrefixes(words: string[]): string[] {
       rest.splice(0, 2)
     } else if (name === 'env') {
       rest.shift()
-      while (rest[0] !== undefined && (rest[0].startsWith('-') || rest[0].includes('='))) rest.shift()
+      while (rest[0] !== undefined && (rest[0].startsWith('-') || rest[0].includes('='))) {
+        const option = rest.shift()!
+        if (ENV_VALUED.has(option)) rest.shift()
+      }
     } else if (valued) {
       rest.shift()
       while (rest[0]?.startsWith('-')) {
@@ -354,7 +383,10 @@ export function triggersOf(command: string, depth = 0, startDir?: string): Trigg
       while (i < args.length && args[i]!.startsWith('-')) {
         // Each `-C` is relative to the one before it, as git reads them
         if (args[i] === '-C' && args[i + 1] !== undefined) dir = join(dir, args[i + 1]!)
-        i += args[i] === '-C' || args[i] === '-c' ? 2 : 1
+        // git answers for the repo from inside its .git folder too
+        const gitDir = args[i] === '--git-dir' ? args[i + 1] : /^--git-dir=(.+)$/.exec(args[i]!)?.[1]
+        if (gitDir !== undefined) dir = join(dir, gitDir)
+        i += GIT_VALUED.has(args[i]!) ? 2 : 1
       }
       const rest = args.slice(i + 1)
       if (args[i] === 'push' && !rest.includes('--dry-run') && !shortFlags(rest).includes('n')) {
