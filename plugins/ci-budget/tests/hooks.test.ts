@@ -329,3 +329,40 @@ test('a dispatch with -R watches the repo it names', async ($, on) => {
   expect(watched).toHaveLength(1)
   expect(watched[0]).toContain('repos/me/site/actions/runs?event=workflow_dispatch')
 })
+
+test("a dispatch another owner pays for is not blocked by this repo's owner", async ($, on) => {
+  engine(on, {
+    ...BILLED,
+    'organizations/acme/settings/billing/usage': { stdout: usage(2_100) },
+    'git -C ../mine remote get-url origin': { stdout: 'https://github.com/me/mine.git\n' },
+    'git -C ../api remote get-url origin': { stdout: 'https://github.com/Acme/api.git\n' },
+  })
+  await $.command.run(command('refresh'))
+  const run = async (line: string) => (await $.tool.call({ tool: 'Bash', command: line })).deny
+
+  expect(await run('gh workflow run ci.yml -R me/site')).toBeUndefined()
+  expect(await run('cd ../mine && gh workflow run ci.yml')).toBeUndefined()
+  for (const line of [
+    'gh workflow run ci.yml',
+    'gh workflow run ci.yml -R acme/site',
+    'cd ../api && gh workflow run ci.yml',
+    // Not known: taken for the session's
+    'cd ../gone && gh workflow run ci.yml',
+    'gh workflow run ci.yml -R "$REPO"',
+    'gh workflow run ci.yml -R me/site && gh workflow run ci.yml',
+  ]) {
+    expect([line, await run(line)]).toEqual([line, expect.stringContaining('acme has used 105%')])
+  }
+})
+
+test("a push to another owner's repo says nothing of this owner's minutes", { options: { watch: false } }, async ($, on) => {
+  engine(on, {
+    ...BILLED,
+    'organizations/acme/settings/billing/usage': { stdout: usage(1_800) },
+    'git -C ../mine remote get-url origin': { stdout: 'https://github.com/me/mine.git\n' },
+  })
+  await $.command.run(command('refresh'))
+
+  expect((await $.tool.call({ tool: 'Bash', command: 'git -C ../mine push' })).context ?? []).toEqual([])
+  expect((await $.tool.call({ tool: 'Bash', command: 'git push' })).context?.join()).toContain('acme has used 90%')
+})

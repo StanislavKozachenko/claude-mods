@@ -102,6 +102,14 @@ describe('triggersOf', () => {
     expect(triggersOf('gh run list -R acme/site && gh workflow run ci.yml')).toEqual(DISPATCH)
   })
 
+  test('every dispatch of a line is listed, each with its own target', async () => {
+    expect(triggersOf('gh workflow run a.yml -R acme/site && gh workflow run b.yml')).toEqual({ ...DISPATCH, dispatchRepo: 'acme/site', moreDispatches: [{}] })
+    expect(triggersOf('gh workflow run a.yml; bash -c "cd ../x && gh workflow run b.yml; gh workflow run c.yml -R me/y"')).toEqual({
+      ...DISPATCH,
+      moreDispatches: [{ dir: '../x' }, { dir: '../x', repo: 'me/y' }],
+    })
+  })
+
   test('a process substitution is part of its command, and a command line of its own', async () => {
     // Cut at the parentheses, `push` was a command by itself and the push was missed
     expect(triggersOf('git -C <(echo ../other) push')).toEqual({ ...PUSH, pushDir: '<(…)' })
