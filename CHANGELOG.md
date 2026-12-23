@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [guard 0.5.0] - 2026-12-23
+
+### Added
+
+- block the other git commands and aws s3 cp - that print a secret file (#220)
+- block rm -rf of $(git rev-parse --show-toplevel) and git push --prune of all refs (#216)
+
+### Fixed
+
+- block a download that echo, printf or cat prints into a shell (#214)
+- check a command after env -u, git --git-dir and a $'…' word (#212)
+
+---
+
 ## [context-bar 0.2.2] - 2026-12-22
 
 ### Fixed
