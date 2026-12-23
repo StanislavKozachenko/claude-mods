@@ -227,6 +227,9 @@ const PREFIXES: Record<string, ReadonlySet<string>> = {
   stdbuf: new Set(['-i', '-o', '-e']),
 }
 
+/** `env`'s options that take a value in the next word: `env -u DEBUG cmd`. */
+const ENV_VALUED = new Set(['-u', '--unset', '-C', '--chdir'])
+
 /** Shells whose `-c` string, or heredoc, is a command line of its own. */
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash'])
 
@@ -301,6 +304,9 @@ export function outputAt(segment: Segment, index: number): Segment[] {
 /** How a `$(…)` stands in its word: as it is written for `$(pwd)`, which names a folder. */
 const stand = (inner: readonly Segment[]) => (inner.length === 1 && inner[0]!.words[0] === 'pwd' ? '$(pwd)' : '$(…)')
 
+/** What a backslash and a letter stand for in `$'…'`; the rest (`\\`, `\'`) stand for themselves. */
+const ANSI_ESCAPES: Record<string, string> = { n: '\n', r: '\r', t: '\t' }
+
 const keep = (into: WeakMap<Segment, Map<number, Segment[]>>, segment: Segment, inner: Segment[]) => {
   const byWord = into.get(segment) ?? new Map<number, Segment[]>()
   byWord.set(segment.words.length, [...(byWord.get(segment.words.length) ?? []), ...inner])
@@ -311,7 +317,8 @@ const keep = (into: WeakMap<Segment, Map<number, Segment[]>>, segment: Segment, 
  * Splits a Bash command line into simple commands and their words, the way
  * Bash quotes: separators (`;`, `&&`, `||`, `|`, `&`, newlines, parentheses)
  * and comments count outside quotes only; inside single quotes everything is
- * text, inside double quotes only `$(…)` and backticks run. Each `$(…)` and
+ * text (in `$'…'` with backslash escapes), inside double quotes only `$(…)`
+ * and backticks run. Each `$(…)` and
  * backtick body is a command line of its own, its commands listed with the
  * rest, and stands in its word as `$(…)`; a process substitution does the
  * same as `<(…)` or `>(…)`. A heredoc's body is data, kept on the command
@@ -431,6 +438,13 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
       i = j
     } else if (c === '$' && src[i + 1] === '(') {
       i = substitute(i + 2)
+    } else if (c === '$' && src[i + 1] === "'") {
+      // `$'it\'s'`: a backslash escapes in it, the closing quote too
+      hasWord = true
+      for (i += 2; i < src.length && src[i] !== "'"; i++) {
+        if (src[i] === '\\' && i + 1 < src.length) word += ANSI_ESCAPES[src[++i]!] ?? src[i]
+        else word += src[i]
+      }
     } else if (c === '`') {
       i = backtick(i + 1)
     } else if (c === '#' && !hasWord) {
@@ -520,7 +534,10 @@ export function stripPrefixes(words: string[]): string[] {
       rest.splice(0, 2)
     } else if (name === 'env') {
       rest.shift()
-      while (rest[0] !== undefined && (rest[0].startsWith('-') || rest[0].includes('='))) rest.shift()
+      while (rest[0] !== undefined && (rest[0].startsWith('-') || rest[0].includes('='))) {
+        const option = rest.shift()!
+        if (ENV_VALUED.has(option)) rest.shift()
+      }
     } else if (valued) {
       rest.shift()
       while (rest[0]?.startsWith('-')) {
@@ -559,6 +576,17 @@ export function innerScript(words: readonly string[]): string | undefined {
 }
 
 const basename = (word: string) => normalize(word).split('/').pop() ?? word
+
+/** git's own options that take a value in the next word: `git -C app push`, `git --git-dir app/.git push`. */
+const GIT_VALUED = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'])
+
+/** The git command of a line's arguments, past git's own options, and what it is given. */
+function gitCommand(args: readonly string[]): { sub: string | undefined; rest: string[] } {
+  let i = 0
+  while (i < args.length && args[i]!.startsWith('-')) i += GIT_VALUED.has(args[i]!) ? 2 : 1
+
+  return { sub: args[i], rest: args.slice(i + 1) }
+}
 
 const shortFlags = (args: string[]) => args.filter(arg => /^-[^-]/.test(arg)).join('')
 
@@ -633,10 +661,7 @@ export function checkDestructive(words: string[], rmMode: RmMode): Verdict | und
   }
 
   if (name === 'git') {
-    let i = 0
-    while (i < args.length && args[i]!.startsWith('-')) i += args[i] === '-C' || args[i] === '-c' ? 2 : 1
-    const sub = args[i]
-    const rest = args.slice(i + 1)
+    const { sub, rest } = gitCommand(args)
 
     if (sub === 'push') {
       const isForced =
@@ -841,10 +866,8 @@ const NO_CONTENT = /^(?:--(?:stat|numstat|shortstat|dirstat|summary|name-only|na
 
 /** The files whose content `git show` or `git diff` prints: `HEAD:.env`, `:0:.env`, `-- .env`. */
 function gitPrinted(args: readonly string[]): string[] {
-  let i = 0
-  while (i < args.length && args[i]!.startsWith('-')) i += args[i] === '-C' || args[i] === '-c' ? 2 : 1
-  const rest = args.slice(i + 1)
-  if (args[i] !== 'show' && args[i] !== 'diff') return []
+  const { sub, rest } = gitCommand(args)
+  if (sub !== 'show' && sub !== 'diff') return []
   if (rest.some(arg => NO_CONTENT.test(arg)) && !rest.some(arg => /^(?:-p|-u|--patch|--patch-with-stat)$/.test(arg))) return []
 
   return rest.flatMap((arg, at) => {
