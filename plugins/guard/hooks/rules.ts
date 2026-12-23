@@ -746,13 +746,15 @@ function scriptWord(name: string, words: readonly string[]): number {
   return words.findIndex((word, at) => at > 0 && /^0?<$/.test(words[at - 1]!))
 }
 
+/** A word that is nothing but the output of a command: `"$(curl …)"`. */
+const isOutput = (word: string | undefined) => word?.trim() === '$(…)'
+
 /**
  * The commands whose output is the whole script a shell is handed:
  * `bash -c "$(…)"`, `eval "$(…)"`, `sh <<< "$(…)"`. A script that only has
  * one in it (`bash -c "echo $(…)"`) is text of its own.
  */
 function scriptOutput(segment: Segment, name: string, words: readonly string[]): Segment[] {
-  const isOutput = (word: string | undefined) => word?.trim() === '$(…)'
   const inner = name === 'eval' ? undefined : innerScript(words)
   const at =
     name === 'eval'
@@ -771,10 +773,30 @@ function scriptOutput(segment: Segment, name: string, words: readonly string[]):
 /** Names of the input a pipe feeds: `source /dev/stdin`. */
 const STDIN = /^(?:\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/
 
-/** A download that comes through a pipe: a command in it, or one it was given to read (`cat <(curl …) | sh`). */
+/** The commands whose output is all a command prints: `echo "$(…)"`, `printf '%s\n' "$(…)"`, `cat <<< "$(…)"`. */
+function printedOutput(segment: Segment): Segment[] {
+  const words = stripPrefixes(segment.words)
+  const name = basename(words[0] ?? '')
+  const from = name === 'echo' ? words.findIndex((word, i) => i > 0 && !/^-[neE]+$/.test(word)) : name === 'printf' && /^%[sb](?:\\n)?$/.test(words[1] ?? '') ? 2 : -1
+  const at =
+    from > 0
+      ? isOutput(words[from]) && (from === words.length - 1 || REDIRECT.test(words[from + 1]!))
+        ? from
+        : -1
+      : name === 'cat'
+        ? words.findIndex((word, i) => words[i - 1] === '<<<' && isOutput(word))
+        : -1
+
+  return at < 0 ? [] : outputAt(segment, at + segment.words.length - words.length)
+}
+
+/**
+ * A download that comes through a pipe: a command in it, one it was given to
+ * read (`cat <(curl …) | sh`), or one it prints (`echo "$(curl …)" | sh`).
+ */
 function pipedDownload(segment: Segment): Segment | undefined {
   for (const source of pipedFrom(segment)) {
-    const found = isDownload(source) ? source : [...(READS.get(source)?.values() ?? [])].flat().find(isDownload)
+    const found = isDownload(source) ? source : [...[...(READS.get(source)?.values() ?? [])].flat(), ...printedOutput(source)].find(isDownload)
     if (found) return found
   }
 
@@ -784,7 +806,8 @@ function pipedDownload(segment: Segment): Segment | undefined {
 /**
  * A shell that runs what a download prints: fed through a pipe (`curl … | sh`,
  * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`,
- * `cat <(curl …) | sh`, `curl … | source /dev/stdin`), as a process
+ * `cat <(curl …) | sh`, `echo "$(curl …)" | sh`,
+ * `curl … | source /dev/stdin`), as a process
  * substitution in place of its script or its input (`bash <(curl …)`,
  * `sh < <(curl …)`, `source <(curl …)`), or as the script itself
  * (`bash -c "$(curl …)"`, `eval "$(curl …)"`). A shell given a script of its
