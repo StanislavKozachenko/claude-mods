@@ -7,10 +7,14 @@ let platform: Platform | undefined
 
 /**
  * Bumps whenever the person or the turn moves on (a prompt, a tool call
- * starting or ending, a turn starting or ending). A permission prompt's toast is
- * shown only if nothing moved in the meantime: an answered prompt sends none.
+ * starting or ending, a turn starting or ending). The toast of a permission
+ * prompt that is not known to be a call's is shown only if nothing moved in the
+ * meantime: an answered prompt sends none.
  */
 let activity = 0
+
+/** The calls that wait for the person's permission, by id, the oldest first. */
+const asked = new Set<string>()
 
 async function detectPlatform($: EngineInterface): Promise<Platform> {
   if (platform) return platform
@@ -98,10 +102,17 @@ function showUnlessAnswered($: EngineInterface, toast: Toast, delayMs: number, c
   })
 }
 
-/** Whether anything happened since this was called: the sign that a permission prompt was answered. */
-function movedSinceNow(): () => boolean {
+/**
+ * Whether the permission prompt that is open now was answered since. Prompts
+ * are shown one at a time, the oldest first, and an answered one lets its call
+ * run or end: other calls made meanwhile say nothing about it, and neither does
+ * how long the allowed call takes. A prompt that is no call's (none waits) is
+ * taken for answered once anything happens.
+ */
+function promptAnswered(): () => boolean {
+  const [call] = asked
   const mark = activity
-  return () => activity !== mark
+  return () => (call === undefined ? activity !== mark : !asked.has(call))
 }
 
 /**
@@ -162,12 +173,27 @@ export const register: Register = (on, options) => {
     } finally {
       isOpen = false
       activity += 1
+      // A refused or interrupted call ends without running
+      asked.delete(e.tool_use_id)
     }
+  })
+
+  on('tool.check', async ($, e, next) => {
+    const verdict = await next(e)
+    if (e.tool_use_id !== undefined && verdict.decision === 'ask') asked.add(e.tool_use_id)
+
+    return verdict
+  })
+
+  // Raised once a call is allowed: by the person, a rule or a hook
+  on('tool.run', ($, e, next) => {
+    asked.delete(e.tool_use_id)
+    return next(e)
   })
 
   on('classic.Notification', async ($, e, next) => {
     if (isOn('permission') && e.notification_type === 'permission_prompt') {
-      showUnlessAnswered($, permissionToast(await $.session.cwd(), e.message), delayMs, channels, movedSinceNow())
+      showUnlessAnswered($, permissionToast(await $.session.cwd(), e.message), delayMs, channels, promptAnswered())
     }
 
     return next(e)

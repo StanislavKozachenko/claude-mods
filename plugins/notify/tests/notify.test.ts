@@ -74,6 +74,84 @@ test('a prompt answered within the delay sends none', async ($, on) => {
   expect(toasts()).toEqual([])
 })
 
+// `npm publish` goes through the permission prompt: the call waits until the
+// test answers it and, allowed, runs until the test ends it. Others just run.
+const promptedCalls = (on: On) => {
+  type Prompt = { raised: () => void; answered: Promise<'allow' | 'deny'>; ended: Promise<void> }
+  let prompt: Prompt
+  const isPrompted = (input: unknown) => (input as { command?: string }).command === 'npm publish'
+  on('tool.check', (_$, e) => ({ decision: isPrompted(e.input) ? 'ask' : 'allow' }) as never)
+  on('classic.PermissionRequest', async () => {
+    const { raised, answered } = prompt
+    raised()
+    return { decision: { behavior: await answered } } as never
+  })
+  on('tool.run', async (_$, e) => {
+    if (isPrompted(e)) await prompt.ended
+    return { result: { stdout: '', stderr: '', interrupted: false } } as never
+  })
+
+  return async ($: Engine) => {
+    let raised = () => {}
+    let answer: (behavior: 'allow' | 'deny') => void = () => {}
+    let end = () => {}
+    const isRaised = new Promise<void>(resolve => (raised = resolve))
+    prompt = { raised, answered: new Promise(resolve => (answer = resolve)), ended: new Promise<void>(resolve => (end = resolve)) }
+    const done = $.tool.call({ tool: 'Bash', command: 'npm publish' })
+    await isRaised
+
+    return { answer, end, done }
+  }
+}
+
+const PERMISSION_TOAST = [{ title: 'Claude Code · app', body: 'Needs permission: Claude needs your permission to use Bash' }]
+
+test('a prompt still waiting sends a toast, whatever other calls did meanwhile', async ($, on) => {
+  const ask = promptedCalls(on)
+  const { clock, toasts } = engine(on)
+  const waiting = await ask($)
+  await $.classic.Notification(notification('permission_prompt'))
+  await clock.advance(3_000)
+  // A call made in parallel, or a subagent's
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await clock.advance(7_000)
+  expect(toasts()).toEqual(PERMISSION_TOAST)
+  waiting.answer('deny')
+  await waiting.done
+})
+
+test('an allowed call that runs longer than the delay sends none', async ($, on) => {
+  const ask = promptedCalls(on)
+  const { clock, toasts } = engine(on)
+  const allowed = await ask($)
+  await $.classic.Notification(notification('permission_prompt'))
+  await clock.advance(3_000)
+  allowed.answer('allow')
+  await clock.advance(60_000)
+  expect(toasts()).toEqual([])
+  allowed.end()
+  await allowed.done
+})
+
+test('a refused call sends none, and the prompt after it is its own', async ($, on) => {
+  const ask = promptedCalls(on)
+  const { clock, toasts } = engine(on)
+  const refused = await ask($)
+  await $.classic.Notification(notification('permission_prompt'))
+  await clock.advance(3_000)
+  refused.answer('deny')
+  await refused.done
+  const waiting = await ask($)
+  await clock.advance(20_000)
+  expect(toasts()).toEqual([])
+
+  await $.classic.Notification(notification('permission_prompt'))
+  await clock.advance(10_000)
+  expect(toasts()).toEqual(PERMISSION_TOAST)
+  waiting.answer('deny')
+  await waiting.done
+})
+
 test('other notification types are left to Claude Code', async ($, on) => {
   const { clock, toasts } = engine(on)
   await $.classic.Notification(notification('idle_prompt'))
