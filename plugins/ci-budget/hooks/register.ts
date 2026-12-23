@@ -4,6 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { CiBudgetSnapshot, CiBudgetWatch } from '../types'
 import { isWorkflowPath, lintWorkflow } from './lint'
 import { triggersOf } from './shell'
+import type { Target } from './shell'
 import {
   INCLUDED_MINUTES,
   actionsBudget,
@@ -81,6 +82,20 @@ async function repoAt($: EngineInterface, where: string[], cwd?: string): Promis
   const url = await git($, [...where, 'remote', 'get-url', 'origin'], cwd)
   const remote = url === undefined ? undefined : parseRemote(url)
   return remote ? `${remote.owner}/${remote.name}` : undefined
+}
+
+/** Whether the measured owner pays for a repo's runs; a repo that is not known counts as the session's. */
+const isPaidBy = (measured: CiBudgetSnapshot, repo: string | undefined) =>
+  repo === undefined || repo.split('/')[0]!.toLowerCase() === measured.owner.toLowerCase()
+
+/** Whether the measured owner pays for any of a line's dispatches: each is of the repo it names, or of its folder's. */
+async function isAnyPaidBy($: EngineInterface, measured: CiBudgetSnapshot, dispatches: readonly Target[]): Promise<boolean> {
+  for (const { dir, repo } of dispatches) {
+    const target = repo ?? (dir === undefined ? undefined : await repoAt($, await inFolder($, dir)))
+    if (isPaidBy(measured, target)) return true
+  }
+
+  return false
 }
 
 /** The current repo's finished runs this month, their jobs read once and kept. */
@@ -413,12 +428,13 @@ export const register: Register = (on, raw) => {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const { isDispatch, isPush, pushDir, dispatchDir, dispatchRepo } = triggersOf(e.command)
+    const { isDispatch, isPush, pushDir, dispatchDir, dispatchRepo, moreDispatches = [] } = triggersOf(e.command)
     if (!isDispatch && !isPush) return next(e)
 
     const measured = await read($, snapshot)
     const isOver = measured?.source === 'billing' && measured.percent !== undefined && options.blockAt > 0 && measured.percent >= options.blockAt
-    if (isDispatch && isOver && !(await read($, isPaused))) {
+    const dispatches = [{ dir: dispatchDir, repo: dispatchRepo }, ...moreDispatches]
+    if (isDispatch && isOver && !(await read($, isPaused)) && (await isAnyPaidBy($, measured!, dispatches))) {
       return {
         deny: `ci-budget blocked this: ${measured!.owner} has used ${measured!.percent}% of its included Actions minutes this month (block at ${options.blockAt}%). Ask the user; they can allow it with /ci-budget off.`,
       }
@@ -435,18 +451,19 @@ export const register: Register = (on, raw) => {
     const where = await inFolder($, dir)
     const from = dir === undefined ? undefined : startedIn
     const named = isPush ? undefined : dispatchRepo
-    const repo = options.isWatchOn ? (named ?? (await repoAt($, where, from))) : undefined
-    if (repo && isPush) {
+    const warnFrom = options.warnAt[0]
+    const isWarned = isPush && measured?.percent !== undefined && warnFrom !== undefined && measured.percent >= warnFrom
+    const repo = options.isWatchOn || isWarned ? (named ?? (await repoAt($, where, from))) : undefined
+    if (repo && options.isWatchOn && isPush) {
       const sha = await git($, [...where, 'rev-parse', 'HEAD'], from)
       if (sha) startWatch($, repo, `head_sha=${sha}`, 'git push', options)
-    } else if (repo) {
+    } else if (repo && options.isWatchOn) {
       const since = new Date(Date.now() - 60_000).toISOString().slice(0, 19)
       startWatch($, repo, `event=workflow_dispatch&created=%3E%3D${since}`, 'gh workflow run', options)
     }
 
-    const warnFrom = options.warnAt[0]
-    if (isPush && measured?.percent !== undefined && warnFrom !== undefined && measured.percent >= warnFrom) {
-      return { ...ran, context: [...(ran.context ?? []), `ci-budget: ${measured.owner} has used ${measured.percent}% of its included Actions minutes this month; this push starts CI runs. Mention it to the user if more pushes are planned.`] }
+    if (isWarned && isPaidBy(measured!, repo)) {
+      return { ...ran, context: [...(ran.context ?? []), `ci-budget: ${measured!.owner} has used ${measured!.percent}% of its included Actions minutes this month; this push starts CI runs. Mention it to the user if more pushes are planned.`] }
     }
 
     return ran

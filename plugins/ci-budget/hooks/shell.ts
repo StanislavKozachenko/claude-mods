@@ -315,6 +315,22 @@ export type Triggers = {
   dispatchDir?: string
   /** The `owner/name` that dispatch names itself: `gh workflow run ci.yml -R acme/site`. */
   dispatchRepo?: string
+  /** The folder and the repo of each dispatch after the first, for a line that runs several. */
+  moreDispatches?: Target[]
+}
+
+/** Where a dispatch goes: the folder it runs in and the repo it names, when the line says. */
+export type Target = { dir?: string | undefined; repo?: string | undefined }
+
+/** Adds a dispatch to what a line starts: the first in its own fields, the rest in `moreDispatches`. */
+function addDispatch(found: Triggers, { dir, repo }: Target) {
+  if (found.isDispatch) {
+    found.moreDispatches = [...(found.moreDispatches ?? []), { ...(dir === undefined ? {} : { dir }), ...(repo === undefined ? {} : { repo }) }]
+    return
+  }
+  found.isDispatch = true
+  if (dir !== undefined) found.dispatchDir = dir
+  if (repo !== undefined) found.dispatchRepo = repo
 }
 
 /** The repo gh's `-R` / `--repo` names, before or after the command: `owner/name`, with a host before it or as a URL. */
@@ -370,12 +386,7 @@ export function triggersOf(command: string, depth = 0, startDir?: string): Trigg
       // `gh -R owner/repo workflow run`: an option before the command takes a value unless it has one in it
       let i = 0
       while (i < args.length && args[i]!.startsWith('-')) i += args[i]!.includes('=') ? 1 : 2
-      if (args[i] === 'workflow' && args[i + 1] === 'run') {
-        const repo = repoOption(args)
-        if (!found.isDispatch && here !== undefined) found.dispatchDir = here
-        if (!found.isDispatch && repo !== undefined) found.dispatchRepo = repo
-        found.isDispatch = true
-      }
+      if (args[i] === 'workflow' && args[i + 1] === 'run') addDispatch(found, { dir: here, repo: repoOption(args) })
     }
     if (name === 'git' && !isHelp) {
       let i = 0
@@ -400,9 +411,8 @@ export function triggersOf(command: string, depth = 0, startDir?: string): Trigg
     const scripts = inner !== undefined ? [inner] : SHELLS.has(name) ? segment.heredocs : []
     for (const script of scripts) {
       const nested = triggersOf(script, depth + 1, here)
-      if (!found.isDispatch && nested.dispatchDir !== undefined) found.dispatchDir = nested.dispatchDir
-      if (!found.isDispatch && nested.dispatchRepo !== undefined) found.dispatchRepo = nested.dispatchRepo
-      found.isDispatch ||= nested.isDispatch
+      if (nested.isDispatch) addDispatch(found, { dir: nested.dispatchDir, repo: nested.dispatchRepo })
+      for (const target of nested.moreDispatches ?? []) addDispatch(found, target)
       if (!found.isPush && nested.pushDir !== undefined) found.pushDir = nested.pushDir
       found.isPush ||= nested.isPush
     }

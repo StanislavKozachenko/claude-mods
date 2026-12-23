@@ -104,6 +104,7 @@ The check reads the YAML text (a mod has no YAML parser), so it can miss an unus
 
 ## Limits
 
+- The block and the push reminder go by the measured owner, the current repo's. A `gh workflow run -R` or a push to a repo another owner pays for is neither blocked nor counted against it.
 - GitHub's billing data is not real time; the run watch reads the runs themselves.
 - Larger runners are always billed and never count toward the included minutes; they show in the minutes and the cost.
 - Only github.com; GitHub Enterprise Server is not supported.
