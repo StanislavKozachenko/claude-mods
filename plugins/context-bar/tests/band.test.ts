@@ -144,6 +144,17 @@ test('a new session measures and draws at once', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /60% · 120k/ })).toBeDefined()
 })
 
+test('measures again once a /clear, /resume or /rewind settles', async ($, on) => {
+  const { calls } = engine(on)
+  // A test may answer a refusal only: the id of a new session is the engine's to give
+  on('session.load', () => ({ skip: 'no engine' }) as never)
+  await $.command.run(command('on'))
+  const before = calls.usage
+
+  await $.session.load({} as never)
+  expect(calls.usage).toBe(before + 1)
+})
+
 test('with auto-compaction on, the summary says how much is left before it', async ($, on) => {
   engine(on, 60, {}, { isAutoCompactEnabled: true, autoCompactThreshold: 167_000 })
   await $.command.run(command('on'))

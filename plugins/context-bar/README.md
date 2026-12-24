@@ -18,7 +18,7 @@ Shows the context window as a stacked bar above the prompt, one colour per `/con
 - In a narrow terminal the band shows the summary without the bar, and `context 32%` alone where that does not fit either
 - It yields to surveys and is not drawn over a subagent's transcript
 
-The numbers are the local estimate `/context` makes (`$.session.usage({ breakdown: 'summary' })`): no token-count requests. They refresh when the session starts, after every turn, after compaction and, during a long turn, after tool calls at most once per `refreshSeconds`.
+The numbers are the local estimate `/context` makes (`$.session.usage({ breakdown: 'summary' })`): no token-count requests. They refresh when the session starts, after every turn, after compaction, after `/clear`, `/resume` and `/rewind` and, during a long turn, after tool calls at most once per `refreshSeconds`.
 
 ## `/context-bar`
 

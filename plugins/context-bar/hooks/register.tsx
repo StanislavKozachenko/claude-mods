@@ -77,6 +77,14 @@ export const register: Register = (on, options) => {
     return compacted
   })
 
+  // `/clear`, `/resume` and `/rewind` swap the conversation, and no `session.start` follows
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    await measure($)
+
+    return loaded
+  })
+
   // Tool results are what grows a long turn: re-measure after them, at most
   // once per refreshSeconds.
   on('tool.call', async ($, e, next) => {
