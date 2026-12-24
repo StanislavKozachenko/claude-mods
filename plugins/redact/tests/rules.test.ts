@@ -111,6 +111,29 @@ describe('secret-named values', () => {
     expect(clean("password: 'correct-horse-battery'")).toBe("password: '[redacted:secret-value]'")
   })
 
+  test('in a diff, a curl -v header, escaped JSON and a quoted NAME=value', async () => {
+    const hidden = '[redacted:secret-value]'
+    expect(clean('+DB_PASSWORD=hunter2abc\n-DB_PASSWORD=hunter3abc')).toBe(`+DB_PASSWORD=${hidden}\n-DB_PASSWORD=${hidden}`)
+    expect(clean('+  password: hunter2abc')).toBe(`+  password: ${hidden}`)
+    expect(clean('> X-Api-Key: abcdef0123456789\r\n< X-Auth-Token: abcdef0123456789\r\n')).toBe(`> X-Api-Key: ${hidden}\r\n< X-Auth-Token: ${hidden}\r\n`)
+    expect(clean(String.raw`{"body":"{\"user\":\"me\",\"apiKey\": \"hunter2abc\",\"n\":1}"}`)).toBe(String.raw`{"body":"{\"user\":\"me\",\"apiKey\": \"${hidden}\",\"n\":1}"}`)
+    expect(clean(String.raw`"password": "a\b9c\\d1"`)).toBe(`"password": "${hidden}"`)
+    expect(clean('"Env": ["PATH=/usr/bin", "DB_PASSWORD=hunter2abc"]')).toBe(`"Env": ["PATH=/usr/bin", "DB_PASSWORD=${hidden}"]`)
+    for (const text of [
+      '+const token = readToken(file)',
+      '+  password: string',
+      '> token: changeme',
+      '+TOKEN_URL=https://a.example/x',
+      String.raw`{\"password\": \"\", \"token_type\": \"bearer1\"}`,
+      String.raw`html += "<input token=\"" + value + "\">"`,
+      '"password=" + password',
+      '"DB_PASSWORD=${DB_PASSWORD}"',
+      '"API_KEY=changeme"',
+    ]) {
+      expect(clean(text)).toBe(text)
+    }
+  })
+
   test('placeholders, numbers, types and references stay', async () => {
     for (const text of [
       'DB_PASSWORD=changeme',
