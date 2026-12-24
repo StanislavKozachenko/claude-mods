@@ -826,6 +826,105 @@ function pipedDownload(segment: Segment): Segment | undefined {
   return undefined
 }
 
+/** Whether a shell, `source` or `.` runs what a pipe feeds it: one given a file runs that, and the pipe is its input: `… | sh build.sh`. */
+function isPipeRun(name: string, words: readonly string[]): boolean {
+  const script = scriptWord(name, words)
+
+  return script < 0 ? name !== 'source' && name !== '.' : STDIN.test(words[script]!)
+}
+
+/** A redirection that takes a command's output away from the pipe: `> notes.md`, `&>> log`, `>&2`. */
+const TAKES_OUTPUT = /^[1&]?>/
+
+/** A command's words without its redirections, and whether what it prints still goes to the pipe. */
+function printing(segment: Segment): { words: string[]; isPiped: boolean } {
+  const words: string[] = []
+  let isPiped = true
+  const all = stripPrefixes(segment.words)
+  for (let i = 0; i < all.length; i++) {
+    if (REDIRECT.test(all[i]!) || all[i] === '<<<') {
+      if (TAKES_OUTPUT.test(all[i]!)) isPiped = false
+      i++
+    } else words.push(all[i]!)
+  }
+
+  return { words, isPiped }
+}
+
+/** The backslash escapes `printf` and `echo -e` read: `\\n` is a newline. */
+const unescape = (text: string) => text.replace(/\\([\s\S])/g, (_, char: string) => ANSI_ESCAPES[char] ?? char)
+
+/** What `printf` prints: its format, used again until every value has its place. */
+function formatted(format: string, values: readonly string[]): string {
+  let at = 0
+  let out = ''
+  do {
+    const from = at
+    out += unescape(format).replace(/%%|%[-+ #0]*\d*(?:\.\d+)?([a-zA-Z])/g, (spec, type: string | undefined) => {
+      if (type === undefined) return '%'
+      const value = values[at++] ?? ''
+      return type === 'b' ? unescape(value) : value
+    })
+    if (at === from) break
+  } while (at < values.length)
+
+  return out
+}
+
+/**
+ * The text a command prints when the line itself spells it out: `echo '…'`,
+ * `printf '%s\n' '…'`, `cat <<EOF`; undefined when only running it tells.
+ */
+function printedText(segment: Segment): string | undefined {
+  const { words, isPiped } = printing(segment)
+  const [program = '', ...args] = words
+  const name = basename(program)
+  if (!isPiped) return undefined
+
+  if (name === 'echo') {
+    let from = 0
+    while (/^-[neE]+$/.test(args[from] ?? '')) from++
+    const text = args.slice(from).join(' ')
+    return args.slice(0, from).some(flag => flag.includes('e')) ? unescape(text) : text
+  }
+  if (name === 'printf') {
+    const [format, ...values] = args[0] === '--' ? args.slice(1) : args
+    return format === undefined || format.startsWith('-') ? undefined : formatted(format, values)
+  }
+
+  return name === 'cat' && isInputCopied(args) ? segment.heredocs.at(-1) : undefined
+}
+
+/** Whether `cat` prints its input: it is given no file, or `-` among them. */
+const isInputCopied = (args: readonly string[]) => args.includes('-') || args.every(arg => arg.startsWith('-'))
+
+/**
+ * The text a pipe hands a shell to run, when the line spells it out:
+ * `echo 'git push -f' | sh`, also through a `tee` or a `cat` that pass it on
+ * as it is. A filter in between (`sed`, `base64 -d`) prints something else.
+ * `sh -n` reads the script and runs none of it.
+ */
+function pipedScript(segment: Segment, words: readonly string[]): string | undefined {
+  const name = basename(words[0] ?? '')
+  const isShell = SHELLS.has(name)
+  if (!isShell && name !== 'source' && name !== '.') return undefined
+  if (segment.heredocs.length > 0 || !isPipeRun(name, words)) return undefined
+  // Its options end at the first plain word or `--`: `bash -s -- -n` runs what it reads
+  const end = words.findIndex((word, i) => i > 0 && (word === '--' || !word.startsWith('-')))
+  if (isShell && words.slice(1, end < 0 ? undefined : end).some(word => /^-[A-Za-z]*n[A-Za-z]*$/.test(word))) return undefined
+
+  for (const source of pipedFrom(segment)) {
+    const text = printedText(source)
+    if (text !== undefined) return text
+    const { words: through, isPiped } = printing(source)
+    const [program = '', ...args] = through
+    const isPassedOn = basename(program) === 'tee' || (basename(program) === 'cat' && isInputCopied(args))
+    if (!isPassedOn || !isPiped) return undefined
+  }
+
+  return undefined
+}
+
 /**
  * A shell that runs what a download prints: fed through a pipe (`curl … | sh`,
  * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`,
@@ -839,8 +938,7 @@ function pipedDownload(segment: Segment): Segment | undefined {
  */
 function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefined {
   const name = basename(words[0] ?? '')
-  const isSourced = name === 'source' || name === '.'
-  if (!SHELLS.has(name) && name !== 'fish' && name !== 'eval' && !isSourced) return undefined
+  if (!SHELLS.has(name) && !['fish', 'eval', 'source', '.'].includes(name)) return undefined
 
   const run = (download: Segment, subject: string): Verdict => ({
     rule: 'pipe-to-shell',
@@ -858,9 +956,7 @@ function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefine
   const substituted = words[script]?.startsWith('<(…)') ? read.find(isDownload) : undefined
   if (substituted) return run(substituted, `${words[0]} <(${substituted.words.join(' ')})`)
 
-  // A shell given a file runs that, and the pipe is its input: `curl … | sh build.sh`
-  const isPipeRun = script < 0 ? !isSourced : STDIN.test(words[script]!)
-  const piped = isPipeRun ? pipedDownload(segment) : undefined
+  const piped = isPipeRun(name, words) ? pipedDownload(segment) : undefined
 
   return piped ? run(piped, `${piped.words.join(' ')} | ${words.join(' ')}`) : undefined
 }
@@ -1062,8 +1158,8 @@ export function checkSecretMentions(words: string[], policy: Policy): Verdict | 
 
 /**
  * Checks a whole Bash command line; the first rule that fires wins. What a
- * shell is handed to run (`bash -c "…"`, `eval "…"`, `bash <<EOF`) is checked
- * as a command line of its own.
+ * shell is handed to run (`bash -c "…"`, `eval "…"`, `bash <<EOF`,
+ * `echo "…" | sh`) is checked as a command line of its own.
  */
 export function checkCommand(command: string, policy: Policy, depth = 0): Verdict | undefined {
   for (const { source, pattern } of policy.commands) {
@@ -1095,7 +1191,8 @@ export function checkCommand(command: string, policy: Policy, depth = 0): Verdic
 
     if (depth >= MAX_DEPTH) continue
     const inner = innerScript(words)
-    const scripts = inner !== undefined ? [inner] : SHELLS.has(basename(words[0]!)) ? segment.heredocs : []
+    const piped = inner === undefined ? pipedScript(segment, words) : undefined
+    const scripts = inner !== undefined ? [inner] : piped !== undefined ? [piped] : SHELLS.has(basename(words[0]!)) ? segment.heredocs : []
     for (const script of scripts) {
       const nested = checkCommand(script, policy, depth + 1)
       if (nested) return nested
