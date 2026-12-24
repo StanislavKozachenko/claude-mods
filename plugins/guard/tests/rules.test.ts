@@ -738,6 +738,23 @@ describe('what a shell is handed to run', () => {
     }
   })
 
+  test('a shift in arithmetic starts no heredoc', async () => {
+    for (const arithmetic of [
+      '((x = 1 << 2))',
+      '((x <<= 2))',
+      '((a = (1 << 2) + 3))',
+      'if ((x << 1 > 3)); then ls; fi',
+      'for ((i = 0; i < 1<<3; i++)); do ls; done',
+      'x=$((\n  1 << 2\n))',
+      'echo "$((\n  1 << 2\n))"',
+    ]) {
+      expect([arithmetic, ruleOf(arithmetic), ruleOf(`${arithmetic}\nrm -rf ~`)]).toEqual([arithmetic, undefined, 'rm-rf'])
+    }
+    // Subshells side by side, not arithmetic: the heredoc in them is one
+    expect(ruleOf('((cat <<A) | wc -l)\nrm -rf ~\nA')).toBeUndefined()
+    expect(ruleOf('echo $((1 << 2)) && cat <<A\nrm -rf ~\nA')).toBeUndefined()
+  })
+
   test('parseBash keeps quoting and heredocs', async () => {
     expect(parseBash(`a "b; c" 'd && e' && f`).map(s => s.words)).toEqual([['a', 'b; c', 'd && e'], ['f']])
     expect(parseBash('a 2>&1 | b &>> log').map(s => s.words)).toEqual([['a', '2>&', '1'], ['b', '&>>', 'log']])
