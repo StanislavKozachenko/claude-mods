@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [guard 0.6.0] - 2026-12-24
+
+### Fixed
+
+- read << in arithmetic as a shift, not a heredoc (#229)
+- check literal text piped into a shell (#233)
+- check the command behind setsid, flock and coproc (#231)
+
+---
+
 ## [notify 0.3.3] - 2026-12-23
 
 ### Fixed
