@@ -69,9 +69,10 @@ export const FORMAT_RULES: Rule[] = [
   { kind: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
   // `postgres://app:pw@db`, and with no user name, as Redis writes it: `redis://:pw@cache:6379`.
   // A user name a rule above replaced is one whole placeholder, never split at its `:`.
+  // A password may hold an `@` as it is: the last one before the path ends it.
   // The scheme is read from the start of its run only: from each word in it, a long
   // run of `a-b-c…` was read to its end once per word
-  { kind: 'url-password', pattern: /(?<pre>(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/(?:\[redacted:[a-z-]+\]|(?!\[redacted:)[^\s:/@])*:)(?<secret>[^\s@/]+)(?<post>@)/gi },
+  { kind: 'url-password', pattern: /(?<pre>(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/(?:\[redacted:[a-z-]+\]|(?!\[redacted:)[^\s:/@])*:)(?<secret>[^\s@/]+(?:@[^\s@/?#"'`,;<>]+)*)(?<post>@)/gi },
   { kind: 'auth-header', pattern: /(?<pre>\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+)(?<secret>[A-Za-z0-9._~+/=-]{12,})/gi },
   // `Cookie: sid=…; theme=dark` whole, and the pair a `Set-Cookie:` sets, its attributes left.
   // On a grep context line the name follows the line number's dash: `req.http-3-Cookie: …`
@@ -104,11 +105,11 @@ export const GENERIC_RULES: Rule[] = [
   // .env, shell, cmd and .properties style: DB_PASSWORD=..., export API_KEY="...",
   // set TOKEN=..., spring.datasource.password=..., a compose list item
   // `- POSTGRES_PASSWORD=...`; also as a line of Read or cat -n (`2→`), or of
-  // Grep or grep -n (`.env:2:`)
+  // Grep or grep -n (`.env:2:`). A `#` inside a value is part of it, as in a shell
   {
     kind: 'secret-value',
     pattern: new RegExp(
-      String.raw`(?<pre>^(?=.*${NAME_WORD})${LINE_PREFIX}[ \t]*(?:-[ \t]+["']?)?(?:(?:export|set)[ \t]+)?(?<name>${SECRET_NAME})(?<eq>[ \t]*=[ \t]*)["']?)(?<secret>[^\s"'#]+)`,
+      String.raw`(?<pre>^(?=.*${NAME_WORD})${LINE_PREFIX}[ \t]*(?:-[ \t]+["']?)?(?:(?:export|set)[ \t]+)?(?<name>${SECRET_NAME})(?<eq>[ \t]*=[ \t]*)["']?)(?<secret>[^\s"'#][^\s"']*)`,
       'gim',
     ),
   },

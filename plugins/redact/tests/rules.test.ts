@@ -86,6 +86,23 @@ describe('known formats', () => {
   })
 })
 
+describe('a password with @ or # in it', () => {
+  test('goes to its end', async () => {
+    expect(clean('postgres://app:my@pass99@db:5432/x')).toBe('postgres://app:[redacted:url-password]@db:5432/x')
+    expect(clean('postgres://app:p@ssw0rd@db')).toBe('postgres://app:[redacted:url-password]@db')
+    expect(clean('DB_PASSWORD=abcdefgh#ijk')).toBe('DB_PASSWORD=[redacted:secret-value]')
+    expect(clean('DB_PASSWORD=ab#cd9812efg')).toBe('DB_PASSWORD=[redacted:secret-value]')
+  })
+
+  test('an @ or a # after it stays', async () => {
+    expect(clean('https://u:abcdefg@h?mail=a@b.c')).toBe('https://u:[redacted:url-password]@h?mail=a@b.c')
+    expect(clean('redis://u:abcdefg@h1,redis://u:abcdefg@h2')).toBe('redis://u:[redacted:url-password]@h1,redis://u:[redacted:url-password]@h2')
+    expect(clean('["https://u:abcdefg@h","me@site.org"]')).toBe('["https://u:[redacted:url-password]@h","me@site.org"]')
+    expect(clean('DB_PASSWORD=abcdefgh # rotate')).toBe('DB_PASSWORD=[redacted:secret-value] # rotate')
+    for (const text of ['DB_PASSWORD=#later', 'DB_PASSWORD=   # set in CI', 'http://localhost:3000/@me/a@b']) expect(clean(text)).toBe(text)
+  })
+})
+
 describe('secret-named values', () => {
   test('.env, shell, JSON and YAML styles', async () => {
     expect(clean('DB_PASSWORD=hunter2-is-not-real')).toBe('DB_PASSWORD=[redacted:secret-value]')
