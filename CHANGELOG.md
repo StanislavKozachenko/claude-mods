@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [guard 0.7.0] - 2026-12-24
+
+### Fixed
+
+- check what a group or a substitution hands a shell (#245)
+
+---
+
 ## [context-bar 0.2.3] - 2026-12-24
 
 ### Fixed
