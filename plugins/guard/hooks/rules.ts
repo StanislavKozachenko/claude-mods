@@ -338,6 +338,26 @@ export function parseBash(command: string): Segment[] {
   return parseFrom(command, 0, false).segments
 }
 
+/**
+ * Where the arithmetic whose second `(` is at `from` ends: `((x = 1 << 2))`,
+ * `$((1 << 2))`, `for ((i = 0; i < 9; i++))`. The index of the first of its
+ * closing `))`; -1 when they do not stand together, which makes it a subshell
+ * in a subshell: `((a; b) | c)`.
+ */
+function arithmeticEnd(src: string, from: number): number {
+  let depth = 0
+  for (let i = from; i < src.length; i++) {
+    const c = src[i]!
+    if (c === '\\') i++
+    else if (c === "'" || c === '"') {
+      for (i++; i < src.length && src[i] !== c; i++) if (c === '"' && src[i] === '\\') i++
+    } else if (c === '(') depth++
+    else if (c === ')' && --depth === 0) return src[i + 1] === ')' ? i : -1
+  }
+
+  return -1
+}
+
 function parseFrom(src: string, start: number, isSubstitution: boolean): { segments: Segment[]; end: number } {
   const segments: Segment[] = []
   const pending: { delimiter: string; isTabStripped: boolean; into: Segment }[] = []
@@ -414,6 +434,9 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
     return pos
   }
 
+  // Up to here it is arithmetic, where `<<` shifts and starts no heredoc
+  let arithmetic = isSubstitution && src[start] === '(' ? arithmeticEnd(src, start) : -1
+
   let i = start
   for (; i < src.length; i++) {
     const c = src[i]!
@@ -480,6 +503,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
         op += src[i++]
       }
       i--
+      if (i < arithmetic && op.includes('<<')) continue
       if (op === '<<<') {
         current.words.push(op)
         hereString = true
@@ -499,6 +523,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
       i = readHeredocs(i + 1) - 1
     } else if (c === '(') {
       endSegment()
+      if (src[i + 1] === '(' && i > arithmetic) arithmetic = arithmeticEnd(src, i + 1)
       depth++
     } else if (c === ')') {
       endSegment()
