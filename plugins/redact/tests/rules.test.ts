@@ -83,6 +83,23 @@ describe('known formats', () => {
   test('a private key block goes whole', async () => {
     const pem = '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nAAAA\n-----END OPENSSH PRIVATE KEY-----'
     expect(clean(`before\n${pem}\nafter`)).toBe('before\n[redacted:private-key]\nafter')
+    const pgp = '-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQVYBGNvZGVkLWtleS1ib2R5\n=abcd\n-----END PGP PRIVATE KEY BLOCK-----'
+    expect(clean(`before\n${pgp}\nafter`)).toBe('before\n[redacted:private-key]\nafter')
+  })
+
+  test('a private key block cut before its end goes too', async () => {
+    const begin = '-----BEGIN RSA PRIVATE KEY-----'
+    const line = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj'
+    const hidden = '[redacted:private-key]'
+    expect(clean(`${begin}\n${line}\n${line}\n`)).toBe(`${hidden}\n`)
+    expect(clean(`${begin}\n${line}\nMIIEv`)).toBe(hidden)
+    expect(clean(`${begin}\r\nProc-Type: 4,ENCRYPTED\r\nDEK-Info: AES-128-CBC,00FF\r\n\r\n${line}\r\n`)).toBe(`${hidden}\r\n`)
+    expect(clean(`     1→${begin}\n     2→${line}\n     3→${line}`)).toBe(`     1→${hidden}`)
+    expect(clean(`id_rsa:1:${begin}\nid_rsa-2-${line}`)).toBe(`id_rsa:1:${hidden}`)
+    expect(clean(`{"key":"${begin}\\n${line}\\n${line}`)).toBe(`{"key":"${hidden}`)
+    expect(clean(`${begin}\n${line}\n\n... [40 lines truncated] ...\nnext file`)).toBe(`${hidden}\n... [40 lines truncated] ...\nnext file`)
+    // Text about the format, with no key in it
+    for (const text of [`Starts with \`${begin}\`, then base64.`, `if (pem.startsWith('${begin}')) {\n  return load(pem)\n}`, `${begin}\nyour key here\n`]) expect(clean(text)).toBe(text)
   })
 })
 
