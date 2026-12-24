@@ -106,6 +106,9 @@ export const FORMAT_RULES: Rule[] = [
 /** How a value a program fills in starts: `${token}`, `$(pass db)`, `{token}`, `<token>`, `%s`. */
 const TEMPLATED = String.raw`(?:\$[{(]|\{[^{}\s]*\}|<[^<>\s]*>|%[sd(]|\{\{)`
 
+/** What a diff puts before an added line, and `curl -v` before a header; the `-` of a removed one ends a line prefix. */
+const LINE_MARK = '[+<>]?'
+
 /**
  * Values under a secret-looking name: catch what has no known format. The
  * groups `name` (the name) and `eq` (the `=` with its spacing) let
@@ -121,14 +124,17 @@ export const GENERIC_RULES: Rule[] = [
   {
     kind: 'secret-value',
     pattern: new RegExp(
-      String.raw`(?<pre>^(?=.*${NAME_WORD})${LINE_PREFIX}[ \t]*(?:-[ \t]+["']?)?(?:(?:export|set)[ \t]+)?(?<name>${SECRET_NAME})(?<eq>[ \t]*=[ \t]*)["']?)(?<secret>[^\s"'#][^\s"']*)`,
+      String.raw`(?<pre>^(?=.*${NAME_WORD})${LINE_PREFIX}${LINE_MARK}[ \t]*(?:-[ \t]+["']?)?(?:(?:export|set)[ \t]+)?(?<name>${SECRET_NAME})(?<eq>[ \t]*=[ \t]*)["']?)(?<secret>[^\s"'#][^\s"']*)`,
       'gim',
     ),
   },
-  // JSON, YAML, code: "apiKey": "...", password: '...', token = "...". The
+  // The whole of a quoted string, as `docker inspect` lists the environment: "DB_PASSWORD=..."
+  { kind: 'secret-value', pattern: new RegExp(String.raw`(?<pre>["'](?<name>${SECRET_NAME})=)(?<secret>[^\s"'\\]+)(?<post>["'])`, 'gi') },
+  // JSON, YAML, code: "apiKey": "...", password: '...', token = "...", and
+  // JSON in a JSON string, its quotes escaped: \"apiKey\": \"...\". The
   // name starts where its run of name characters does: a start further in
   // matches nothing more, and trying each made a long run quadratic.
-  { kind: 'secret-value', pattern: new RegExp(String.raw`(?<pre>["']?(?<![A-Za-z0-9_.-])(?<name>${SECRET_KEY})["']?[ \t]*[:=][ \t]*["'])(?<secret>[^"'\s]+)(?<post>["'])`, 'gi') },
+  { kind: 'secret-value', pattern: new RegExp(String.raw`(?<pre>["']?(?<![A-Za-z0-9_.-])(?<name>${SECRET_KEY})(?:\\*["'])?[ \t]*[:=][ \t]*\\*["'])(?<secret>(?:[^"'\s\\]|\\+(?!["'\\]))+)(?<post>\\*["'])`, 'gi') },
   // A query parameter or a form field: `?access_token=…`, `&client_secret=…`,
   // `&X-Amz-Signature=…`. Page tokens are positions in a list, needed to read on
   {
@@ -153,7 +159,7 @@ export const GENERIC_RULES: Rule[] = [
   {
     kind: 'secret-value',
     pattern: new RegExp(
-      String.raw`(?<pre>^(?=.*${KEY_WORD})${LINE_PREFIX}[ \t]*(?:-[ \t]+)?["']?(?<name>${SECRET_KEY})["']?(?<colon>:[ \t]+))(?<secret>[^\s"'#|>&*!{\[%@${'`'}]\S*)(?=[ \t]+#|[ \t]*\r?$)`,
+      String.raw`(?<pre>^(?=.*${KEY_WORD})${LINE_PREFIX}${LINE_MARK}[ \t]*(?:-[ \t]+)?["']?(?<name>${SECRET_KEY})["']?(?<colon>:[ \t]+))(?<secret>[^\s"'#|>&*!{\[%@${'`'}]\S*)(?=[ \t]+#|[ \t]*\r?$)`,
       'gim',
     ),
   },
