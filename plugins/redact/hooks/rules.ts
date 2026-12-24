@@ -44,6 +44,9 @@ const PREFIX_DASH = String.raw`-(?:(?![A-Za-z0-9_.-])|(?=(?:export|set)[ \t])|(?
  */
 const LINE_PREFIX = String.raw`(?:[ \t]*\d+(?:\t|→|:)|(?:[A-Za-z]:)?[^\s:]*?(?:[:-]\d+)?(?::|${PREFIX_DASH}))?`
 
+/** What stands between two words of a `.netrc`: spaces, or a line break and what a tool puts before the next line. */
+const NETRC_GAP = String.raw`(?:[ \t]+|\r?\n(?:[ \t]*\d+(?:\t|→|:)|[^\s:]*(?::(?:\d+:)?|-\d+-))?[ \t]*)`
+
 const COOKIE_START = String.raw`(?:(?<![\w-])|(?<=-\d+-))`
 const COOKIE_NAME = String.raw`[\w!#$%&*+.^|~-]+`
 const COOKIE_VALUE = String.raw`(?:"[^\s"']+"|(?:[^\s;,"'\`<>]|,(?=[^\s"'\`]))+)`
@@ -62,6 +65,9 @@ export const FORMAT_RULES: Rule[] = [
   { kind: 'anthropic-key', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
   { kind: 'openai-key', pattern: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
   { kind: 'slack-token', pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}/g },
+  { kind: 'slack-token', pattern: /\bxapp-\d-[A-Z0-9]+-\d+-[A-Za-z0-9]{32,}/g },
+  // Who has the URL can post to the channel; Slack's docs write its last part as X's
+  { kind: 'slack-webhook', pattern: /(?<pre>\bhooks\.slack\.com\/services\/)(?<secret>T[A-Z0-9]+\/B[A-Z0-9]+\/(?!X+\b)[A-Za-z0-9]{16,})/g },
   { kind: 'stripe-key', pattern: /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g },
   { kind: 'google-api-key', pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { kind: 'npm-token', pattern: /\bnpm_[A-Za-z0-9]{36}\b/g },
@@ -73,7 +79,7 @@ export const FORMAT_RULES: Rule[] = [
   // The scheme is read from the start of its run only: from each word in it, a long
   // run of `a-b-c…` was read to its end once per word
   { kind: 'url-password', pattern: /(?<pre>(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/(?:\[redacted:[a-z-]+\]|(?!\[redacted:)[^\s:/@])*:)(?<secret>[^\s@/]+(?:@[^\s@/?#"'`,;<>]+)*)(?<post>@)/gi },
-  { kind: 'auth-header', pattern: /(?<pre>\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+)(?<secret>[A-Za-z0-9._~+/=-]{12,})/gi },
+  { kind: 'auth-header', pattern: /(?<pre>\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|Token|ApiKey)\s+)(?<secret>[A-Za-z0-9._~+/=-]{12,})/gi },
   // `Cookie: sid=…; theme=dark` whole, and the pair a `Set-Cookie:` sets, its attributes left.
   // On a grep context line the name follows the line number's dash: `req.http-3-Cookie: …`
   { kind: 'cookie', pattern: new RegExp(String.raw`(?<pre>${COOKIE_START}Cookie["']?[ \t]*:[ \t]*["']?)(?<secret>${COOKIE_PAIR}(?:;[ \t]*${COOKIE_PAIR})*)`, 'gi') },
@@ -133,6 +139,30 @@ export const GENERIC_RULES: Rule[] = [
     pattern: new RegExp(
       String.raw`(?<pre>(?<![\w-])--(?:[a-z0-9]+-)*(?:password|passwd|passphrase)(?:=["']?|[ \t]+["']|[ \t]+(?![A-Za-z_]+(?![^\s"'\`,;.:)\]])|-)))(?!${TEMPLATED})(?<secret>(?<=["'])[^"'\r\n]+(?=["'])|[^\s"'\`]+)`,
       'gi',
+    ),
+  },
+  // An environment variable a command line sets: `docker run -e DB_PASSWORD=…`, `--build-arg NPM_TOKEN=…`
+  {
+    kind: 'secret-value',
+    pattern: new RegExp(
+      String.raw`(?<pre>(?<![\w-])(?:-e|--env|--build-arg)(?:=|[ \t]+)["']?(?<name>${SECRET_NAME})=["']?)(?!${TEMPLATED})(?<secret>[^\s"'\`]+)`,
+      'gi',
+    ),
+  },
+  // `curl -u user:password`, also as `-su` and `--user`, on the same command line within reach
+  {
+    kind: 'secret-value',
+    pattern: new RegExp(
+      String.raw`(?<pre>\bcurl[ \t](?:[^\n|]|\\\r?\n){0,500}?(?<=\s)(?:-[fgikLnNOsSv]*u[ \t]*|--(?:proxy-)?user(?:=|[ \t]+))["']?(?:\[redacted:[a-z-]+\]|(?!\[redacted:)[^\s:"'\`]*):)(?!${TEMPLATED})(?<secret>[^\s"'\`]+)`,
+      'g',
+    ),
+  },
+  // `.netrc`: `machine github.com login me password …`, on one line or three
+  {
+    kind: 'secret-value',
+    pattern: new RegExp(
+      String.raw`(?<pre>(?<![\w-])machine[ \t]+[\w.-]+${NETRC_GAP}login[ \t]+\S+${NETRC_GAP}password[ \t]+)(?!${TEMPLATED})(?<secret>\S+)`,
+      'g',
     ),
   },
   // Plain YAML: `password: hunter2`, `  - POSTGRES_PASSWORD: s3cr3t`, one word
