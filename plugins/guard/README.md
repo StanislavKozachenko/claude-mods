@@ -2,7 +2,7 @@
 
 Blocks destructive shell commands and access to secret files before they run.
 
-Settings `permissions.deny` rules match command prefixes, so `cd app && rm -rf ~`, `rm -fr /`, `rm -r -f /` or `git push origin main -f` get past them. guard sees every tool call inside Claude Code, splits compound commands the way Bash quotes them, looks inside what a shell is handed to run (`bash -c "…"`, `eval`, `$(…)`, a heredoc to `sh`, `echo '…' | sh`), normalizes flags and wrappers (`sudo`, `env`, `VAR=1`, `timeout`), reads past the reserved words a command follows (`then`, `do`, `else`, `{`, `!`) and the redirections before it (`2>/dev/null rm …`), and resolves symlinks before it lets a file through. Quoted text and heredoc data are not commands: a commit message that mentions `rm -rf ~` or `curl … | sh` passes.
+Settings `permissions.deny` rules match command prefixes, so `cd app && rm -rf ~`, `rm -fr /`, `rm -r -f /` or `git push origin main -f` get past them. guard sees every tool call inside Claude Code, splits compound commands the way Bash quotes them, looks inside what a shell is handed to run (`bash -c "…"`, `eval`, `$(…)`, a heredoc to `sh`, `echo '…' | sh`, `(…; echo '…') | sh`, `eval "$(echo '…')"`), normalizes flags and wrappers (`sudo`, `env`, `VAR=1`, `timeout`), reads past the reserved words a command follows (`then`, `do`, `else`, `{`, `!`) and the redirections before it (`2>/dev/null rm …`), and resolves symlinks before it lets a file through. Quoted text and heredoc data are not commands: a commit message that mentions `rm -rf ~` or `curl … | sh` passes.
 
 ```text
 /plugin install guard@claude-mods

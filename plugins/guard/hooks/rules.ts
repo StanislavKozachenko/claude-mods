@@ -239,6 +239,9 @@ const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash'])
 /** A redirection's operator, a word of its own: `>`, `2>`, `&>>`, `<`, `3<>`, `2>&`. */
 const REDIRECT = /^(?:\d*|&)(?:>>?\|?|<>?)&?$/
 
+/** A redirection that takes a command's output away from the pipe: `> notes.md`, `&>> log`, `>&2`. */
+const TAKES_OUTPUT = /^[1&]?>/
+
 /** Reserved words a command may follow: `then rm -rf ~`, `do git push -f`, `{ git reset --hard`, `! rm -rf /`. */
 const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{'])
 
@@ -277,15 +280,16 @@ export function splitCommand(command: string): string[][] {
 /** One simple command of a Bash line: its words, quotes removed, and the bodies of the heredocs it reads. */
 export type Segment = { words: string[]; heredocs: string[] }
 
-/** The command whose output a command reads: the one before its `|`. */
-const FEEDS = new WeakMap<Segment, Segment>()
+/** The commands whose output a command reads: the one before its `|`, or those of the group before it: `(a; b) | c`. */
+const FEEDS = new WeakMap<Segment, readonly Segment[]>()
 
 /** The commands a command's input came through, nearest first: `a | b | c` gives `[b, a]` for `c`. */
 export function pipedFrom(segment: Segment): Segment[] {
-  const sources: Segment[] = []
-  for (let source = FEEDS.get(segment); source !== undefined; source = FEEDS.get(source)) sources.push(source)
+  const sources = new Set(FEEDS.get(segment))
+  // A set also visits what is added to it on the way
+  for (const source of sources) for (const further of FEEDS.get(source) ?? []) sources.add(further)
 
-  return sources
+  return [...sources]
 }
 
 /** The commands of each `<(…)` a command is given, by the word that holds it. */
@@ -303,6 +307,9 @@ const OUTPUTS = new WeakMap<Segment, Map<number, Segment[]>>()
 export function outputAt(segment: Segment, index: number): Segment[] {
   return OUTPUTS.get(segment)?.get(index) ?? []
 }
+
+/** Of the commands of a `<(…)`, `$(…)` or backtick body, those whose output comes out of it: `b` and `c` of `$(a | b; c)`. */
+const PRINTS = new WeakMap<Segment, Map<number, Segment[]>>()
 
 const TOPLEVEL = '$(git rev-parse --show-toplevel)'
 
@@ -358,8 +365,29 @@ function arithmeticEnd(src: string, from: number): number {
   return -1
 }
 
-function parseFrom(src: string, start: number, isSubstitution: boolean): { segments: Segment[]; end: number } {
+/** What a parenthesis, a brace or a reserved word opens is one command to a pipe after it; by its first word, its last. */
+const GROUPS: Record<string, string> = { '{': '}', if: 'fi', while: 'done', until: 'done', for: 'done', select: 'done', case: 'esac' }
+
+/** The group ends a command's first words open: `do {`, `if ! {`, `for`. */
+function opened(words: readonly string[]): string[] {
+  const ends: string[] = []
+  for (const word of words) {
+    if (Object.hasOwn(GROUPS, word)) ends.push(GROUPS[word]!)
+    if (!KEYWORDS.has(word)) break
+  }
+
+  return ends
+}
+
+/** `segments` are all the commands of the line, `prints` those whose output no pipe or file takes. */
+type Parsed = { segments: Segment[]; prints: Segment[]; end: number }
+
+function parseFrom(src: string, start: number, isSubstitution: boolean): Parsed {
   const segments: Segment[] = []
+  // The groups that are open, the line itself first, each with the commands that print to its output
+  const groups: { end: string; prints: Segment[] }[] = [{ end: '', prints: [] }]
+  // The commands of the group that just closed, until what follows it is read: a redirection, a pipe
+  let closed: Segment[] | undefined
   const pending: { delimiter: string; isTabStripped: boolean; into: Segment }[] = []
   let current: Segment = { words: [], heredocs: [] }
   let word = ''
@@ -369,8 +397,8 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
   // script, just like a heredoc (see checkCommand).
   let hereString = false
   // The command a `|` just ended, until the command that reads it is complete
-  let source: Segment | undefined
-  let ended: Segment | undefined
+  let source: Segment[] | undefined
+  let ended: Segment[] | undefined
 
   const endWord = () => {
     if (hasWord) {
@@ -383,15 +411,36 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
     word = ''
     hasWord = false
   }
+  // Closes the innermost group if `end` is its last word: what it prints, the group around it prints
+  const closeGroup = (end: string) => {
+    if (groups.at(-1)!.end !== end) return undefined
+    const { prints } = groups.pop()!
+    for (const segment of prints) groups.at(-1)!.prints.push(segment)
+    return prints
+  }
+  // Takes the last command, or group, off what the group around it prints
+  const takeOutput = (from: readonly Segment[]) => {
+    groups.at(-1)!.prints.length -= from.length
+  }
   const endSegment = () => {
     endWord()
     hereString = false
-    ended = undefined
-    if (current.words.length > 0) {
+    const [first] = current.words
+    ended = closed
+    closed = undefined
+    if (first !== undefined) {
       segments.push(current)
       if (source) FEEDS.set(current, source)
       source = undefined
-      ended = current
+      const group = closeGroup(first) ?? (REDIRECT.test(first) ? ended : undefined)
+      ended = group ?? [current]
+      if (group === undefined) {
+        for (const end of opened(current.words)) groups.push({ end, prints: [] })
+        groups.at(-1)!.prints.push(current)
+      } else if (current.words.some(word => TAKES_OUTPUT.test(word))) {
+        takeOutput(group)
+        ended = []
+      }
     }
     current = { words: [], heredocs: [] }
   }
@@ -400,6 +449,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
     const inner = parseFrom(src, from, true)
     segments.push(...inner.segments)
     keep(OUTPUTS, current, inner.segments)
+    keep(PRINTS, current, inner.prints)
     word += stand(inner.segments)
     hasWord = true
     return inner.end
@@ -409,10 +459,11 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
     let j = from
     let body = ''
     for (; j < src.length && src[j] !== '`'; j++) body += src[j] === '\\' && j + 1 < src.length ? src[++j] : src[j]
-    const inner = parseBash(body)
-    segments.push(...inner)
-    keep(OUTPUTS, current, inner)
-    word += stand(inner)
+    const inner = parseFrom(body, 0, false)
+    segments.push(...inner.segments)
+    keep(OUTPUTS, current, inner.segments)
+    keep(PRINTS, current, inner.prints)
+    word += stand(inner.segments)
     hasWord = true
     return j
   }
@@ -488,7 +539,10 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
       // `<(…)` and `>(…)`: a command line of its own, standing in the word as the file it is read from
       const inner = parseFrom(src, i + 2, true)
       segments.push(...inner.segments)
-      if (c === '<') keep(READS, current, inner.segments)
+      if (c === '<') {
+        keep(READS, current, inner.segments)
+        keep(PRINTS, current, inner.prints)
+      }
       word += `${c}(…)`
       hasWord = true
       i = inner.end
@@ -524,14 +578,17 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
     } else if (c === '(') {
       endSegment()
       if (src[i + 1] === '(' && i > arithmetic) arithmetic = arithmeticEnd(src, i + 1)
+      groups.push({ end: ')', prints: [] })
       depth++
     } else if (c === ')') {
       endSegment()
-      if (isSubstitution && depth === 0) return { segments, end: i }
+      if (isSubstitution && depth === 0) return { segments, prints: groups.flatMap(({ prints }) => prints), end: i }
+      closed = closeGroup(')')
       depth = Math.max(0, depth - 1)
     } else if (c === '|' && src[i + 1] !== '|') {
       // `a | b` and `a |& b`: b reads a
       endSegment()
+      if (ended) takeOutput(ended)
       source = ended ?? source
     } else if (c === ';' || c === '|' || c === '&') {
       if (c === '|') i++
@@ -545,7 +602,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
   }
   endSegment()
 
-  return { segments, end: i }
+  return { segments, prints: groups.flatMap(({ prints }) => prints), end: i }
 }
 
 /**
@@ -798,24 +855,17 @@ function scriptWord(name: string, words: readonly string[]): number {
 const isOutput = (word: string | undefined) => word?.trim() === '$(…)'
 
 /**
- * The commands whose output is the whole script a shell is handed:
- * `bash -c "$(…)"`, `eval "$(…)"`, `sh <<< "$(…)"`. A script that only has
- * one in it (`bash -c "echo $(…)"`) is text of its own.
+ * The word that is the whole script a shell is handed as the output of a
+ * command, as an index into the command's words: `bash -c "$(…)"`,
+ * `eval "$(…)"`, `sh <<< "$(…)"`; -1 without one. A script that only has one
+ * in it (`bash -c "echo $(…)"`) is text of its own.
  */
-function scriptOutput(segment: Segment, name: string, words: readonly string[]): Segment[] {
+function outputWord(name: string, words: readonly string[]): number {
   const inner = name === 'eval' ? undefined : innerScript(words)
-  const at =
-    name === 'eval'
-      ? words.length === 2 && isOutput(words[1])
-        ? 1
-        : -1
-      : inner !== undefined
-        ? isOutput(inner)
-          ? words.indexOf(inner)
-          : -1
-        : words.findIndex((word, i) => words[i - 1] === '<<<' && isOutput(word))
+  if (name === 'eval') return words.length === 2 && isOutput(words[1]) ? 1 : -1
+  if (inner !== undefined) return isOutput(inner) ? words.indexOf(inner) : -1
 
-  return at < 0 ? [] : outputAt(segment, at + segment.words.length - words.length)
+  return words.findIndex((word, i) => words[i - 1] === '<<<' && isOutput(word))
 }
 
 /** Names of the input a pipe feeds: `source /dev/stdin`. */
@@ -844,6 +894,8 @@ function printedOutput(segment: Segment): Segment[] {
  */
 function pipedDownload(segment: Segment): Segment | undefined {
   for (const source of pipedFrom(segment)) {
+    // `(curl … > data.json; echo ls) | sh`: the shell gets nothing of it
+    if (!printing(source).isPiped) continue
     const found = isDownload(source) ? source : [...[...(READS.get(source)?.values() ?? [])].flat(), ...printedOutput(source)].find(isDownload)
     if (found) return found
   }
@@ -857,9 +909,6 @@ function isPipeRun(name: string, words: readonly string[]): boolean {
 
   return script < 0 ? name !== 'source' && name !== '.' : STDIN.test(words[script]!)
 }
-
-/** A redirection that takes a command's output away from the pipe: `> notes.md`, `&>> log`, `>&2`. */
-const TAKES_OUTPUT = /^[1&]?>/
 
 /** A command's words without its redirections, and whether what it prints still goes to the pipe. */
 function printing(segment: Segment): { words: string[]; isPiped: boolean } {
@@ -924,36 +973,57 @@ function printedText(segment: Segment): string | undefined {
 const isInputCopied = (args: readonly string[]) => args.includes('-') || args.every(arg => arg.startsWith('-'))
 
 /**
- * The text a pipe hands a shell to run, when the line spells it out:
- * `echo 'git push -f' | sh`, also through a `tee` or a `cat` that pass it on
- * as it is. A filter in between (`sed`, `base64 -d`) prints something else.
- * `sh -n` reads the script and runs none of it.
+ * The text commands print one after the other, when the line spells it out,
+ * also through a `tee` or a `cat` that pass it on as it is. What only running
+ * a command tells is left out, and so is what a filter (`sed`, `base64 -d`)
+ * makes of a text. Each command counts once, however many read it.
  */
-function pipedScript(segment: Segment, words: readonly string[]): string | undefined {
+function spelledOut(sources: readonly Segment[], seen = new Set<Segment>()): string | undefined {
+  const texts: string[] = []
+  for (const source of sources) {
+    if (seen.has(source)) continue
+    seen.add(source)
+    const { words, isPiped } = printing(source)
+    const [program = '', ...args] = words
+    const isPassedOn = isPiped && (basename(program) === 'tee' || (basename(program) === 'cat' && isInputCopied(args)))
+    const text = printedText(source) ?? (isPassedOn ? spelledOut(FEEDS.get(source) ?? [], seen) : undefined)
+    if (text !== undefined) texts.push(text)
+  }
+
+  return texts.length > 0 ? texts.join('\n') : undefined
+}
+
+/**
+ * The text a shell is handed to run as the output of commands, when the line
+ * spells it out: through a pipe (`echo 'git push -f' | sh`,
+ * `(cd app; echo 'git push -f') | sh`), as the script itself
+ * (`eval "$(echo '…')"`, `bash -c "$(cat <<EOF …)"`) or in place of its file
+ * or its input (`bash <(echo '…')`, `sh < <(echo '…')`). `sh -n` reads the
+ * script and runs none of it.
+ */
+function printedScript(segment: Segment, words: readonly string[]): string | undefined {
   const name = basename(words[0] ?? '')
   const isShell = SHELLS.has(name)
-  if (!isShell && name !== 'source' && name !== '.') return undefined
-  if (segment.heredocs.length > 0 || !isPipeRun(name, words)) return undefined
+  if (!isShell && !['eval', 'source', '.'].includes(name)) return undefined
   // Its options end at the first plain word or `--`: `bash -s -- -n` runs what it reads
   const end = words.findIndex((word, i) => i > 0 && (word === '--' || !word.startsWith('-')))
   if (isShell && words.slice(1, end < 0 ? undefined : end).some(word => /^-[A-Za-z]*n[A-Za-z]*$/.test(word))) return undefined
 
-  for (const source of pipedFrom(segment)) {
-    const text = printedText(source)
-    if (text !== undefined) return text
-    const { words: through, isPiped } = printing(source)
-    const [program = '', ...args] = through
-    const isPassedOn = basename(program) === 'tee' || (basename(program) === 'cat' && isInputCopied(args))
-    if (!isPassedOn || !isPiped) return undefined
-  }
+  const printed = (at: number) => PRINTS.get(segment)?.get(at + segment.words.length - words.length) ?? []
+  const handed = outputWord(name, words)
+  if (handed >= 0) return spelledOut(printed(handed))
+  if (name === 'eval' || innerScript(words) !== undefined || segment.heredocs.length > 0) return undefined
 
-  return undefined
+  const script = scriptWord(name, words)
+  if (words[script] === '<(…)') return spelledOut(printed(script))
+
+  return isPipeRun(name, words) ? spelledOut(FEEDS.get(segment) ?? []) : undefined
 }
 
 /**
  * A shell that runs what a download prints: fed through a pipe (`curl … | sh`,
  * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`,
- * `cat <(curl …) | sh`, `echo "$(curl …)" | sh`,
+ * `cat <(curl …) | sh`, `echo "$(curl …)" | sh`, `(curl … || wget …) | sh`,
  * `curl … | source /dev/stdin`), as a process
  * substitution in place of its script or its input (`bash <(curl …)`,
  * `sh < <(curl …)`, `source <(curl …)`), or as the script itself
@@ -972,7 +1042,8 @@ function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefine
     hint: 'Download the script to a file, show it to the user, and run it only after they agree.',
   })
 
-  const handed = scriptOutput(segment, name, words).find(isDownload)
+  const output = outputWord(name, words)
+  const handed = output < 0 ? undefined : outputAt(segment, output + segment.words.length - words.length).find(isDownload)
   if (handed) return run(handed, words.join(' ').replace('$(…)', `$(${handed.words.join(' ')})`))
   if (name === 'eval' || innerScript(words) !== undefined) return undefined
 
@@ -1184,7 +1255,7 @@ export function checkSecretMentions(words: string[], policy: Policy): Verdict | 
 /**
  * Checks a whole Bash command line; the first rule that fires wins. What a
  * shell is handed to run (`bash -c "…"`, `eval "…"`, `bash <<EOF`,
- * `echo "…" | sh`) is checked as a command line of its own.
+ * `echo "…" | sh`, `eval "$(echo "…")"`) is checked as a command line of its own.
  */
 export function checkCommand(command: string, policy: Policy, depth = 0): Verdict | undefined {
   for (const { source, pattern } of policy.commands) {
@@ -1215,9 +1286,9 @@ export function checkCommand(command: string, policy: Policy, depth = 0): Verdic
     if (verdict) return verdict
 
     if (depth >= MAX_DEPTH) continue
-    const inner = innerScript(words)
-    const piped = inner === undefined ? pipedScript(segment, words) : undefined
-    const scripts = inner !== undefined ? [inner] : piped !== undefined ? [piped] : SHELLS.has(basename(words[0]!)) ? segment.heredocs : []
+    const printed = printedScript(segment, words)
+    const inner = printed ?? innerScript(words)
+    const scripts = inner !== undefined ? [inner] : SHELLS.has(basename(words[0]!)) ? segment.heredocs : []
     for (const script of scripts) {
       const nested = checkCommand(script, policy, depth + 1)
       if (nested) return nested
