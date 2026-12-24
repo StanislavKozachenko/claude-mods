@@ -118,6 +118,21 @@ describe('triggersOf', () => {
     expect(triggersOf('diff <(git log -1) <(echo "git push")')).toEqual(NONE)
   })
 
+  test('setsid, flock and coproc run the command after them', async () => {
+    for (const command of ['setsid -f git push', 'flock -w 5 app.lock git push', "flock app.lock -c 'npm test && git push'", 'coproc git push', 'coproc JOB { git push; }']) {
+      expect([command, triggersOf(command)]).toEqual([command, PUSH])
+    }
+    expect(triggersOf('flock app.lock gh workflow run ci.yml')).toEqual(DISPATCH)
+    expect(triggersOf('flock app.lock echo git push')).toEqual(NONE)
+  })
+
+  test('a shift in arithmetic starts no heredoc', async () => {
+    for (const arithmetic of ['((x = 1 << 2))', 'for ((i = 0; i < 1<<3; i++)); do ls; done', 'x=$((\n  1 << 2\n))']) {
+      expect([arithmetic, triggersOf(`${arithmetic}\ngit push`)]).toEqual([arithmetic, PUSH])
+    }
+    expect(triggersOf('((cat <<A) | wc -l)\ngit push\nA')).toEqual(NONE)
+  })
+
   test('text that only mentions them is not a command', async () => {
     for (const command of [
       'git commit -m "docs: when to use gh workflow run"',
