@@ -80,6 +80,15 @@ describe('known formats', () => {
     }
   })
 
+  test('a long CSS class that starts with sk- stays', async () => {
+    for (const text of ['<div class="sk-loading-spinner-container-wrapper-size-2 card">', '.sk-circle-fade__dot--animated-with-long-delay {', '--sk-button-primary-background-color-hover: red']) {
+      expect(clean(text)).toBe(text)
+    }
+    for (const key of [`sk-${'a1b2'.repeat(8)}`, `sk-or-v1-${'0f9e'.repeat(16)}`, `sk-proj-${'abcD'.repeat(10)}`, `sk-${'abcdefgh'.repeat(4)}`]) {
+      expect(clean(`key ${key}`)).toBe('key [redacted:openai-key]')
+    }
+  })
+
   test('a private key block goes whole', async () => {
     const pem = '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nAAAA\n-----END OPENSSH PRIVATE KEY-----'
     expect(clean(`before\n${pem}\nafter`)).toBe('before\n[redacted:private-key]\nafter')

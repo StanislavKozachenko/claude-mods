@@ -194,6 +194,9 @@ const NOT_SECRET =
 
 const MIN_GENERIC_LENGTH = 6
 
+/** A CSS class that starts as a key does: words and short numbers alone, `sk-loading-spinner-container-size-2`. */
+const CSS_CLASS = /^sk(?:[-_]+(?:[a-z]+|\d{1,3})){2,}[-_]*$/
+
 const TEMPLATE = new RegExp(`^${TEMPLATED}`)
 
 /** `name=value; …` where no value is long enough, or real enough, to be a secret: `theme=dark`. */
@@ -245,6 +248,7 @@ export function redactText(text: string, rules: Rule[], allow: ReadonlySet<strin
       if (allow.has(secret) || secret.startsWith('[redacted:')) return match
       if (kind === 'secret-value' && (secret.length < MIN_GENERIC_LENGTH || isPlaceholder(secret))) return match
       if (kind === 'secret-value' && hasGroups && isNotSecretValue(groups.name ?? '', secret, groups.eq, groups.colon !== undefined)) return match
+      if (kind === 'openai-key' && CSS_CLASS.test(secret)) return match
       if (kind === 'url-password' && isPlaceholder(secret)) return match
       if (kind === 'connection-password' && (isPlaceholder(secret) || TEMPLATE.test(secret))) return match
       if (kind === 'cookie' && isHarmlessCookie(secret)) return match
