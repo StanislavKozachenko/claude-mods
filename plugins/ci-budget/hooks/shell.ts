@@ -20,6 +20,9 @@ const PREFIXES: Record<string, ReadonlySet<string>> = {
   // `timeout -s KILL 5 cmd`: the duration comes before the command
   timeout: new Set(['-s', '-k']),
   stdbuf: new Set(['-i', '-o', '-e']),
+  setsid: new Set(),
+  // `flock -w 5 app.lock cmd`: the lock file comes before the command
+  flock: new Set(['-w', '--wait', '--timeout', '-E', '--conflict-exit-code']),
 }
 
 /** `env`'s options that take a value in the next word: `env -u DEBUG cmd`. */
@@ -61,6 +64,26 @@ type Segment = {
  */
 function parseBash(command: string): Segment[] {
   return parseFrom(command, 0, false, [], { last: 0 }).segments
+}
+
+/**
+ * Where the arithmetic whose second `(` is at `from` ends: `((x = 1 << 2))`,
+ * `$((1 << 2))`, `for ((i = 0; i < 9; i++))`. The index of the first of its
+ * closing `))`; -1 when they do not stand together, which makes it a subshell
+ * in a subshell: `((a; b) | c)`.
+ */
+function arithmeticEnd(src: string, from: number): number {
+  let depth = 0
+  for (let i = from; i < src.length; i++) {
+    const c = src[i]!
+    if (c === '\\') i++
+    else if (c === "'" || c === '"') {
+      for (i++; i < src.length && src[i] !== c; i++) if (c === '"' && src[i] === '\\') i++
+    } else if (c === '(') depth++
+    else if (c === ')' && --depth === 0) return src[i + 1] === ')' ? i : -1
+  }
+
+  return -1
 }
 
 function parseFrom(src: string, start: number, isSubstitution: boolean, outer: readonly number[], ids: { last: number }): { segments: Segment[]; end: number } {
@@ -127,6 +150,9 @@ function parseFrom(src: string, start: number, isSubstitution: boolean, outer: r
     return pos
   }
 
+  // Up to here it is arithmetic, where `<<` shifts and starts no heredoc
+  let arithmetic = isSubstitution && src[start] === '(' ? arithmeticEnd(src, start) : -1
+
   let i = start
   for (; i < src.length; i++) {
     const c = src[i]!
@@ -192,6 +218,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean, outer: r
         op += src[i++]
       }
       i--
+      if (i < arithmetic && op.includes('<<')) continue
       if (/(?:^|[^<])<<$/.test(op)) {
         // A heredoc: `<<EOF`, `<<-'EOF'`, `<< "EOF"`; its body starts after the next newline
         const isTabStripped = src[i + 1] === '-'
@@ -209,6 +236,7 @@ function parseFrom(src: string, start: number, isSubstitution: boolean, outer: r
       i = readHeredocs(i + 1) - 1
     } else if (c === '(') {
       endSegment()
+      if (src[i + 1] === '(' && i > arithmetic) arithmetic = arithmeticEnd(src, i + 1)
       depth++
       scope = enter()
       current.scope = scope
@@ -233,7 +261,8 @@ function parseFrom(src: string, start: number, isSubstitution: boolean, outer: r
 }
 
 /**
- * Drops wrappers (`sudo -u x`, `env A=1`, `VAR=1`, `nohup`, `timeout 5`) and
+ * Drops wrappers (`sudo -u x`, `env A=1`, `VAR=1`, `nohup`, `timeout 5`,
+ * `flock app.lock`, `coproc`) and
  * the reserved words a command follows (`then`, `do`, `else`, `{`, `!`) and
  * the redirections written before it (`2>/dev/null git push`) to reach the
  * program and its arguments.
@@ -251,6 +280,9 @@ function stripPrefixes(words: string[]): string[] {
       rest.shift()
     } else if (REDIRECT.test(first) || first === '<<<') {
       rest.splice(0, 2)
+    } else if (first === 'coproc') {
+      // `coproc cmd`, and with a name before a compound command only: `coproc JOB { cmd; }`
+      rest.splice(0, KEYWORDS.has(rest[2] ?? '') ? 2 : 1)
     } else if (name === 'env') {
       rest.shift()
       while (rest[0] !== undefined && (rest[0].startsWith('-') || rest[0].includes('='))) {
@@ -264,6 +296,11 @@ function stripPrefixes(words: string[]): string[] {
         if (valued.has(option)) rest.shift()
       }
       if (name === 'timeout' && /^\d/.test(rest[0] ?? '')) rest.shift()
+      if (name === 'flock') {
+        // `flock app.lock -c '…'` hands the string to a shell, which stands here in the file's place
+        if (/^(?:-c|--command)$/.test(rest[1] ?? '')) return ['sh', '-c', ...rest.slice(2)]
+        rest.shift()
+      }
     } else {
       return rest
     }
