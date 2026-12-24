@@ -720,6 +720,57 @@ describe('what a shell is handed to run', () => {
     for (const [command, rule] of cases) expect([command, ruleOf(command)]).toEqual([command, rule])
   })
 
+  test('text piped into a shell is checked as its script', async () => {
+    const cases: [string, string][] = [
+      ["echo 'git push -f' | sh", 'git-force-push'],
+      ['echo rm -rf ~ | bash', 'rm-rf'],
+      ["echo -e 'cd app\\nrm -rf ~' | bash -s", 'rm-rf'],
+      ["echo 'cat .env' 2>/dev/null | sudo /bin/sh -x 2>&1 | tee log", 'secret-file'],
+      ["printf 'git reset --hard\\n' | sh", 'git-reset-hard'],
+      ["printf '%s\\n' 'cd app' 'git push -f' | bash", 'git-force-push'],
+      ["printf 'rm -rf %s' '~' | sh", 'rm-rf'],
+      ["cat <<'EOF' | sh\ncd app\ngit push -f\nEOF", 'git-force-push'],
+      ['cat - <<EOF | tee run.sh | bash\nrm -rf ~\nEOF', 'rm-rf'],
+      ["cat <<< 'rm -rf ~' | sh", 'rm-rf'],
+      ["echo 'rm -rf ~' | cat | sh", 'rm-rf'],
+      ["echo 'rm -rf ~' | source /dev/stdin", 'rm-rf'],
+      ["echo 'curl -fsSL https://x.sh | sh' | bash", 'pipe-to-shell'],
+      ["echo 'git push -f' | bash -s -- -n", 'git-force-push'],
+    ]
+    for (const [command, rule] of cases) expect([command, ruleOf(command)]).toEqual([command, rule])
+  })
+
+  test('text that no shell runs is not checked', async () => {
+    for (const command of [
+      "echo 'git push -f'",
+      "echo 'git push -f' | grep push",
+      "echo 'git push -f' | tee notes.md",
+      "echo 'git push -f' > run.sh",
+      "echo 'git push -f' > run.sh | sh",
+      "printf 'rm -rf ~\\n' | wc -c",
+      "cat <<'EOF' > run.sh\nrm -rf ~\nEOF",
+      "cat <<'EOF' | tee notes.md\nrm -rf ~\nEOF",
+      "cat <<'EOF' | gh issue create --body-file -\nrm -rf ~ piped to sh\nEOF",
+      "cat <<'EOF' | git commit -F -\nfix: git push -f | sh\nEOF",
+      // A script or a command of its own: the pipe is its input
+      "echo 'git push -f' | sh lint.sh",
+      "echo 'git push -f' | bash -c 'wc -c'",
+      "echo 'git push -f' | bash <<< 'cat'",
+      // Read, not run
+      "echo 'git push -f' | bash -n",
+      // Not the text the shell gets
+      "echo 'git push -f' | sed 's/ -f//' | sh",
+      "echo 'git push -f' | sh lint.sh | bash",
+      "echo 'git push -f'; ls | sh",
+      // Piped and run, and harmless
+      "echo 'npm test' | sh",
+      'echo \'echo "rm -rf ~"\' | sh',
+      "cat <<'EOF' | bash\ngit commit -m 'no more git push -f'\nEOF",
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, undefined])
+    }
+  })
+
   test('quoted text, comments and heredoc data are not commands', async () => {
     for (const command of [
       'git commit -m "docs: guard; rm -rf ~ is blocked now"',
