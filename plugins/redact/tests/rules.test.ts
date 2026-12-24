@@ -304,6 +304,46 @@ describe('secret-named values', () => {
     for (const [input, output] of cases) expect(clean(input)).toBe(output)
   })
 
+  test('credentials on a command line, in a .netrc and in a Slack URL', async () => {
+    const hidden = '[redacted:secret-value]'
+    const slack = `T0AB12CD3/B0EF45GH6/${'aB3d'.repeat(6)}`
+    const cases: [string, string][] = [
+      ['docker run -e DB_PASSWORD=hunter2x -p 80:80 app', `docker run -e DB_PASSWORD=${hidden} -p 80:80 app`],
+      ['docker run --env="API_KEY=hunter2x" app', `docker run --env="API_KEY=${hidden}" app`],
+      ['docker build --build-arg NPM_TOKEN=hunter2x .', `docker build --build-arg NPM_TOKEN=${hidden} .`],
+      ['curl -u admin:hunter2x https://example.com', `curl -u admin:${hidden} https://example.com`],
+      ["curl -sSfu 'admin:hunter2x' https://example.com", `curl -sSfu 'admin:${hidden}' https://example.com`],
+      ['curl https://example.com/?a=1 \\\n  --user "admin:hunter2x"', `curl https://example.com/?a=1 \\\n  --user "admin:${hidden}"`],
+      ['machine example.com login me password hunter2x', `machine example.com login me password ${hidden}`],
+      ['machine example.com\n  login me\n  password hunter2x\n', `machine example.com\n  login me\n  password ${hidden}\n`],
+      ['     1→machine example.com\n     2→  login me\n     3→  password hunter2x', `     1→machine example.com\n     2→  login me\n     3→  password ${hidden}`],
+      ['.netrc:1:machine example.com\n.netrc:2:login me\n.netrc:3:password hunter2x', `.netrc:1:machine example.com\n.netrc:2:login me\n.netrc:3:password ${hidden}`],
+      [`https://hooks.slack.com/services/${slack}`, 'https://hooks.slack.com/services/[redacted:slack-webhook]'],
+      [`xapp-1-A0AB12CD3-1234567890-${'a1b2'.repeat(16)}`, '[redacted:slack-token]'],
+      ['Authorization: ApiKey VnVhQ2ZHY0JDZGJrUQ==', 'Authorization: ApiKey [redacted:auth-header]'],
+    ]
+    for (const [input, output] of cases) expect(clean(input)).toBe(output)
+
+    for (const text of [
+      'docker run -e DB_PASSWORD -e DB_PASSWORD=$DB_PASSWORD -e DB_PASSWORD="${DB_PASSWORD}" app',
+      'docker run -e DB_PASSWORD_FILE=/run/secrets/db -e NODE_ENV=production app',
+      'curl -u "$USER:$PASSWORD" https://example.com',
+      'curl -u "admin:$(pass show example)" https://example.com',
+      'curl -u <user>:<password> https://example.com',
+      'curl -u user:password https://example.com',
+      'curl -u admin https://example.com:8443/path',
+      'curl -H "X-Url: a" -o output:file https://example.com/x:longer-value',
+      'curl -u [redacted:stripe-key]: https://example.com',
+      'curl -s https://example.com | sort -u name:something',
+      'the machine learning login page password reset',
+      'machine example.com login me password $TOKEN',
+      `https://hooks.slack.com/services/T00000000/B00000000/${'X'.repeat(24)}`,
+      'https://hooks.slack.com/services/T.../B.../...',
+    ]) {
+      expect(clean(text)).toBe(text)
+    }
+  })
+
   test('their look-alikes in prose, code and help texts stay', async () => {
     for (const text of [
       'Cookie: theme=dark',
