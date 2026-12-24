@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [context-bar 0.2.3] - 2026-12-24
+
+### Fixed
+
+- measure again after /clear, /resume and /rewind (#241)
+
+---
+
 ## [ci-budget 0.2.5] - 2026-12-24
 
 ### Fixed
