@@ -225,6 +225,9 @@ const PREFIXES: Record<string, ReadonlySet<string>> = {
   // `timeout -s KILL 5 cmd`: the duration comes before the command
   timeout: new Set(['-s', '-k']),
   stdbuf: new Set(['-i', '-o', '-e']),
+  setsid: new Set(),
+  // `flock -w 5 app.lock cmd`: the lock file comes before the command
+  flock: new Set(['-w', '--wait', '--timeout', '-E', '--conflict-exit-code']),
 }
 
 /** `env`'s options that take a value in the next word: `env -u DEBUG cmd`. */
@@ -521,7 +524,8 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): { segme
 }
 
 /**
- * Drops wrappers (`sudo -u x`, `env A=1`, `VAR=1`, `nohup`, `timeout 5`) and
+ * Drops wrappers (`sudo -u x`, `env A=1`, `VAR=1`, `nohup`, `timeout 5`,
+ * `flock app.lock`, `coproc`) and
  * the reserved words a command follows (`then`, `do`, `else`, `{`, `!`) and
  * the redirections written before it (`2>/dev/null rm x`, `<<< text sh`) to
  * reach the program and its arguments.
@@ -539,6 +543,9 @@ export function stripPrefixes(words: string[]): string[] {
       rest.shift()
     } else if (REDIRECT.test(first) || first === '<<<') {
       rest.splice(0, 2)
+    } else if (first === 'coproc') {
+      // `coproc cmd`, and with a name before a compound command only: `coproc JOB { cmd; }`
+      rest.splice(0, KEYWORDS.has(rest[2] ?? '') ? 2 : 1)
     } else if (name === 'env') {
       rest.shift()
       while (rest[0] !== undefined && (rest[0].startsWith('-') || rest[0].includes('='))) {
@@ -552,6 +559,11 @@ export function stripPrefixes(words: string[]): string[] {
         if (valued.has(option)) rest.shift()
       }
       if (name === 'timeout' && /^\d/.test(rest[0] ?? '')) rest.shift()
+      if (name === 'flock') {
+        // `flock app.lock -c '…'` hands the string to a shell, which stands here in the file's place
+        if (/^(?:-c|--command)$/.test(rest[1] ?? '')) return ['sh', '-c', ...rest.slice(2)]
+        rest.shift()
+      }
     } else {
       return rest
     }
