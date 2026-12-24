@@ -52,9 +52,21 @@ const COOKIE_PAIR = `${COOKIE_NAME}=${COOKIE_VALUE}`
 /** Keys that stand beside the password in an ADO.NET, ODBC or Npgsql connection string. */
 const CONNECTION_KEY = String.raw`(?:Server|Host|Data Source|Address|Port|Database|Initial Catalog|User ?Id|User ?Name|User|Uid|Driver|Provider|Persist Security Info|Integrated Security|Trusted_Connection|Encrypt|TrustServerCertificate|MultipleActiveResultSets|SSL ?Mode|Pooling|(?:Connect(?:ion)? )?Timeout)`
 
+const KEY_BEGIN = String.raw`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`
+
+/**
+ * What follows a key's first line, by line: base64, a header, or nothing,
+ * after what a tool puts before a line (`2→`, `id_rsa:2:`). A line break may
+ * be the `\\n` of a JSON string. A line of fewer than 16 characters counts
+ * at the end of the text only, where the output was cut.
+ */
+const KEY_LINE = String.raw`(?:\\r)?(?:\\n|\r?\n)(?:[ \t]*\d+(?:\t|→|:)|[^\s:\\]*(?::(?:\d+:)?|-\d+-))?[ \t]*(?:[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]+(?=\s*$)|(?:Proc-Type|DEK-Info|Version|Comment|Hash):[^\r\n\\]*|(?=[\r\n\\]))`
+
 /** Well-known formats: precise enough to redact wherever they appear. */
 export const FORMAT_RULES: Rule[] = [
-  { kind: 'private-key', pattern: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----/g },
+  { kind: 'private-key', pattern: new RegExp(String.raw`${KEY_BEGIN}[\s\S]*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`, 'g') },
+  // Cut before its last line: `head -20 key.pem`, a part of a file, a long output
+  { kind: 'private-key', pattern: new RegExp(`${KEY_BEGIN}(?:${KEY_LINE})+`, 'g') },
   { kind: 'aws-access-key', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   { kind: 'aws-secret-key', pattern: /(?<pre>aws_secret_access_key["']?\s*[=:]\s*["']?)(?<secret>[A-Za-z0-9/+=]{40})/gi },
   { kind: 'github-token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g },

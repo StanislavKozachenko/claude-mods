@@ -18,7 +18,7 @@ That block is what the model answered in a live run after `cat creds.txt` on a f
 
 ## What it hides
 
-**Known formats**, wherever they appear: private key blocks, AWS access and secret keys, GitHub and GitLab tokens, Anthropic, OpenAI, Slack, Stripe, Google, npm, PyPI, Hugging Face, DigitalOcean and SendGrid keys, Azure Storage account keys and SAS signatures (`sig=` in a URL), Telegram bot tokens, JWTs, the password in a connection string (with or without a user name: `redis://:…@cache`; `Password=…` or `Pwd=…` next to another key of an ADO.NET, ODBC or Npgsql string), `Authorization: Bearer|Basic|Token` values, and `Cookie:` headers whole (in `Set-Cookie:` the value alone). A cookie header whose values are all shorter than six characters or placeholders stays.
+**Known formats**, wherever they appear: private key blocks (PGP ones too, and one cut before its end), AWS access and secret keys, GitHub and GitLab tokens, Anthropic, OpenAI, Slack, Stripe, Google, npm, PyPI, Hugging Face, DigitalOcean and SendGrid keys, Azure Storage account keys and SAS signatures (`sig=` in a URL), Telegram bot tokens, JWTs, the password in a connection string (with or without a user name: `redis://:…@cache`; `Password=…` or `Pwd=…` next to another key of an ADO.NET, ODBC or Npgsql string), `Authorization: Bearer|Basic|Token` values, and `Cookie:` headers whole (in `Set-Cookie:` the value alone). A cookie header whose values are all shorter than six characters or placeholders stays.
 
 Formats are added where a token has a shape of its own. Some services' secrets do not (Twilio's auth token is 32 hex characters, like any hash): those are caught only under a secret-looking name, by the rule below.
 
