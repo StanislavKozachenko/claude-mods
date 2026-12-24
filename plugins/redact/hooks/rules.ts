@@ -44,6 +44,9 @@ const PREFIX_DASH = String.raw`-(?:(?![A-Za-z0-9_.-])|(?=(?:export|set)[ \t])|(?
  */
 const LINE_PREFIX = String.raw`(?:[ \t]*\d+(?:\t|→|:)|(?:[A-Za-z]:)?[^\s:]*?(?:[:-]\d+)?(?::|${PREFIX_DASH}))?`
 
+/** What stands between two words of a `.netrc`: spaces, or a line break and what a tool puts before the next line. */
+const NETRC_GAP = String.raw`(?:[ \t]+|\r?\n(?:[ \t]*\d+(?:\t|→|:)|[^\s:]*(?::(?:\d+:)?|-\d+-))?[ \t]*)`
+
 const COOKIE_START = String.raw`(?:(?<![\w-])|(?<=-\d+-))`
 const COOKIE_NAME = String.raw`[\w!#$%&*+.^|~-]+`
 const COOKIE_VALUE = String.raw`(?:"[^\s"']+"|(?:[^\s;,"'\`<>]|,(?=[^\s"'\`]))+)`
@@ -96,9 +99,6 @@ export const FORMAT_RULES: Rule[] = [
 
 /** How a value a program fills in starts: `${token}`, `$(pass db)`, `{token}`, `<token>`, `%s`. */
 const TEMPLATED = String.raw`(?:\$[{(]|\{[^{}\s]*\}|<[^<>\s]*>|%[sd(]|\{\{)`
-
-/** What stands between two words of a `.netrc`: spaces, or a line break and what a tool puts before the next line. */
-const NETRC_GAP = String.raw`(?:[ \t]+|\r?\n(?:[ \t]*\d+(?:\t|→|:)|[^\s:]*(?::(?:\d+:)?|-\d+-))?[ \t]*)`
 
 /**
  * Values under a secret-looking name: catch what has no known format. The
