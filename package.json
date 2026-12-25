@@ -19,7 +19,7 @@
     "docs:preview": "vitepress preview docs"
   },
   "devDependencies": {
-    "@anthropic-ai/claude-code": "2.1.354",
+    "@anthropic-ai/claude-code": "2.1.357",
     "typescript": "7.1.2",
     "vitepress": "^1.6.4"
   },
