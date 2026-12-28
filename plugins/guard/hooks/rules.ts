@@ -280,14 +280,24 @@ export function splitCommand(command: string): string[][] {
 /** One simple command of a Bash line: its words, quotes removed, and the bodies of the heredocs it reads. */
 export type Segment = { words: string[]; heredocs: string[] }
 
-/** The commands whose output a command reads: the one before its `|`, or those of the group before it: `(a; b) | c`. */
+/**
+ * The commands whose output a command reads: the one before its `|`, those of
+ * the group before it (`(a; b) | c`), or what the group it is in was given:
+ * `a` for both commands of `a | (b; c)`.
+ */
 const FEEDS = new WeakMap<Segment, readonly Segment[]>()
+
+/** Commands that print nothing of what is piped to them: `curl … | (read -r v; echo ls) | sh`. */
+const NOT_PASSED_ON = new Set(['echo', 'printf', 'read', 'cd', 'pushd', 'mkdir', 'export', 'set', 'true', ':'])
 
 /** The commands a command's input came through, nearest first: `a | b | c` gives `[b, a]` for `c`. */
 export function pipedFrom(segment: Segment): Segment[] {
   const sources = new Set(FEEDS.get(segment))
   // A set also visits what is added to it on the way
-  for (const source of sources) for (const further of FEEDS.get(source) ?? []) sources.add(further)
+  for (const source of sources) {
+    if (NOT_PASSED_ON.has(basename(stripPrefixes(source.words)[0] ?? ''))) continue
+    for (const further of FEEDS.get(source) ?? []) sources.add(further)
+  }
 
   return [...sources]
 }
@@ -385,7 +395,8 @@ type Parsed = { segments: Segment[]; prints: Segment[]; end: number }
 function parseFrom(src: string, start: number, isSubstitution: boolean): Parsed {
   const segments: Segment[] = []
   // The groups that are open, the line itself first, each with the commands that print to its output
-  const groups: { end: string; prints: Segment[] }[] = [{ end: '', prints: [] }]
+  // and those it reads, which any command in it may take
+  const groups: { end: string; prints: Segment[]; reads?: Segment[] | undefined }[] = [{ end: '', prints: [] }]
   // The commands of the group that just closed, until what follows it is read: a redirection, a pipe
   let closed: Segment[] | undefined
   const pending: { delimiter: string; isTabStripped: boolean; into: Segment }[] = []
@@ -430,12 +441,13 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): Parsed 
     closed = undefined
     if (first !== undefined) {
       segments.push(current)
-      if (source) FEEDS.set(current, source)
+      const reads = source ?? groups.at(-1)!.reads
+      if (reads) FEEDS.set(current, reads)
       source = undefined
       const group = closeGroup(first) ?? (REDIRECT.test(first) ? ended : undefined)
       ended = group ?? [current]
       if (group === undefined) {
-        for (const end of opened(current.words)) groups.push({ end, prints: [] })
+        for (const end of opened(current.words)) groups.push({ end, prints: [], reads })
         groups.at(-1)!.prints.push(current)
       } else if (current.words.some(word => TAKES_OUTPUT.test(word))) {
         takeOutput(group)
@@ -578,7 +590,8 @@ function parseFrom(src: string, start: number, isSubstitution: boolean): Parsed 
     } else if (c === '(') {
       endSegment()
       if (src[i + 1] === '(' && i > arithmetic) arithmetic = arithmeticEnd(src, i + 1)
-      groups.push({ end: ')', prints: [] })
+      groups.push({ end: ')', prints: [], reads: source ?? groups.at(-1)!.reads })
+      source = undefined
       depth++
     } else if (c === ')') {
       endSegment()
@@ -1024,7 +1037,7 @@ function printedScript(segment: Segment, words: readonly string[]): string | und
  * A shell that runs what a download prints: fed through a pipe (`curl … | sh`,
  * `wget … | sudo -E /bin/bash -s`, `curl … | tee install.sh | sh`,
  * `cat <(curl …) | sh`, `echo "$(curl …)" | sh`, `(curl … || wget …) | sh`,
- * `curl … | source /dev/stdin`), as a process
+ * `curl … | (cd /tmp && sh)`, `curl … | source /dev/stdin`), as a process
  * substitution in place of its script or its input (`bash <(curl …)`,
  * `sh < <(curl …)`, `source <(curl …)`), or as the script itself
  * (`bash -c "$(curl …)"`, `eval "$(curl …)"`). A shell given a script of its
@@ -1052,7 +1065,8 @@ function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefine
   const substituted = words[script]?.startsWith('<(…)') ? read.find(isDownload) : undefined
   if (substituted) return run(substituted, `${words[0]} <(${substituted.words.join(' ')})`)
 
-  const piped = isPipeRun(name, words) ? pipedDownload(segment) : undefined
+  // `curl … | while read -r host; do sh <<EOF`: the shell reads its heredoc, not the pipe
+  const piped = segment.heredocs.length === 0 && isPipeRun(name, words) ? pipedDownload(segment) : undefined
 
   return piped ? run(piped, `${piped.words.join(' ')} | ${words.join(' ')}`) : undefined
 }
