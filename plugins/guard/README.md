@@ -10,7 +10,7 @@ Settings `permissions.deny` rules match command prefixes, so `cd app && rm -rf ~
 
 ## What it blocks
 
-**Destructive commands** (Bash), anywhere in a compound command:
+**Destructive commands** (`Bash`, and `Monitor`, which runs a shell command too), anywhere in a compound command:
 
 | Rule | Blocks | Lets through |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ Set them in `/config` or under `pluginConfigs.guard.options` in settings:
 | `destructive` | `true` | Block destructive commands |
 | `rmMode` | `dangerous` | `any` blocks every `rm -rf` |
 | `secrets` | `true` | Protect secret files |
-| `blockCommands` | `[]` | Extra regular expressions tested against every Bash command, e.g. `\bnpm publish\b` |
+| `blockCommands` | `[]` | Extra regular expressions tested against every `Bash` and `Monitor` command, e.g. `\bnpm publish\b` |
 | `protectPaths` | `[]` | Extra gitignore-like globs no tool may read or write, e.g. `migrations/**` |
 | `allowPaths` | `[]` | Globs exempt from the file rules, e.g. `test/fixtures/**` |
 
