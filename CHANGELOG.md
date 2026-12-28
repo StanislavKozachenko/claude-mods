@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [redact 0.5.0] - 2026-12-28
+
+### Fixed
+
+- hide credentials on a command line, in a .netrc and in Slack URLs (#247)
+- hide secret-named values in diffs, curl -v headers, escaped JSON and docker inspect (#243)
+- hide a private key cut before its end, and PGP ones (#237)
+- leave a long CSS class that starts with sk- (#249)
+- hide a password with @ or # in it to its end (#239)
+
+---
+
 ## [guard 0.7.0] - 2026-12-24
 
 ### Fixed
