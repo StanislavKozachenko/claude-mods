@@ -1,5 +1,5 @@
 import type { CommandRunInput, On } from 'claude-code'
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { UNCHECKED } from '../hooks/rules'
@@ -65,6 +65,28 @@ test('/redact counts what was hidden; /redact off pauses it for the person only'
   await $.command.run(command('on'))
   await append($, 'tool-result', [{ type: 'text', text: SECRET }])
   expect(stored.at(-1)?.content).toEqual([{ type: 'text', text: '[redacted:github-token]' }])
+})
+
+// The kit gives no new conversation, so the test drops the state itself, as Claude Code does on a /clear
+test('the status line is drawn again after a /clear', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_700_000_000_000 })
+  let isCleared = false
+  const statuses: (string | undefined)[] = []
+  on('ui.status', (_$, e) => {
+    statuses.push(e.text)
+    return { value: undefined } as never
+  })
+  on('state.get', (_$, e, next) => (isCleared ? ({ value: { value: undefined, version: 0 } } as never) : next(e)))
+  on('session.load', () => {
+    isCleared = true
+    return { skip: 'no engine' } as never
+  })
+  await $.command.run(command('off'))
+  expect(statuses).toEqual(['redact: paused'])
+
+  await $.session.load({ messages: [] })
+  await clock.advance(1)
+  expect(statuses).toEqual(['redact: paused', undefined])
 })
 
 // The state read beneath the mod is refused, so its hook fails before it has

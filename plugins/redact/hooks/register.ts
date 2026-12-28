@@ -34,6 +34,15 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // `/clear`, `/resume` and `/branch` drop the session's state, once this hook is through:
+  // the status line would go on showing what stood there
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    $.clock.after(0, () => void showStatus($))
+
+    return loaded
+  })
+
   // The row as the chain answers it is what the transcript keeps and the next
   // request sends: a secret replaced here never reaches the model.
   on('session.append', async ($, e, next) => {
