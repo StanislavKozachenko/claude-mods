@@ -100,7 +100,7 @@ The check reads the YAML text (a mod has no YAML parser), so it can miss an unus
 | `lint` | `true` | Check workflows as they are written |
 | `watch` | `true` | Follow the runs a push or a dispatch starts |
 
-`/ci-budget off` pauses the block for the session and `/ci-budget on` restores it; both are accepted only from you at the prompt, never from another agent or a channel.
+`/ci-budget off` pauses the block for the session, until `/clear`, `/resume` or `/branch` at the latest, and `/ci-budget on` restores it; both are accepted only from you at the prompt, never from another agent or a channel.
 
 ## Limits
 

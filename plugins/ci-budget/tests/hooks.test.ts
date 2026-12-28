@@ -118,6 +118,34 @@ test('gh workflow run is denied at blockAt, and /ci-budget off from the person l
   expect((await $.tool.call({ tool: 'Bash', command: 'gh workflow run deploy.yml' })).deny).toBeUndefined()
 })
 
+test('a /clear, which drops the state of the session, keeps the block and ends its pause', async ($, on) => {
+  const { statuses, clock } = engine(on, {
+    ...ORG_REPO,
+    'organizations/acme/settings/billing/usage': { stdout: usage(2_100) },
+    'organizations/acme/settings/billing/budgets': { stdout: { budgets: [] } },
+  })
+  // The kit gives no new conversation, so the test holds the state and drops it itself
+  const held = new Map<string, { value: unknown; version: number }>()
+  on('state.get', (_$, e) => ({ value: held.get(e.key) ?? { value: undefined, version: 0 } }) as never)
+  on('state.set', (_$, e) => {
+    const version = (held.get(e.key)?.version ?? 0) + 1
+    held.set(e.key, { value: e.value, version })
+    return { value: { isSet: true, version } } as never
+  })
+  on('session.load', () => {
+    held.clear()
+    return { skip: 'no engine' } as never
+  })
+  await $.command.run(command('refresh'))
+  await $.command.run(command('off'))
+  expect(statuses.at(-1)).toBe('Actions 105% · acme · block paused')
+
+  await $.session.load({ messages: [] })
+  await clock.advance(1)
+  expect(statuses.at(-1)).toBe('Actions 105% · acme')
+  expect((await $.tool.call({ tool: 'Bash', command: 'gh workflow run deploy.yml' })).deny).toContain('ci-budget blocked this')
+})
+
 test('a command that only mentions gh workflow run is not denied', async ($, on) => {
   engine(on, {
     ...ORG_REPO,
