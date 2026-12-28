@@ -66,8 +66,9 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    if (await read($, isPaused)) return next(e)
+  // Monitor runs a shell command too, and hands the model each line it prints
+  on('tool.call', { tool: ['Bash', 'Monitor'] }, async ($, e, next) => {
+    if (e.command === undefined || (await read($, isPaused))) return next(e)
     const verdict = checkCommand(e.command, policy)
 
     return verdict ? deny($, e.tool, verdict) : next(e)

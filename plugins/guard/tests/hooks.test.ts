@@ -40,6 +40,19 @@ test('denies reading and writing secret files', async ($, on) => {
   expect((await $.tool.call({ tool: 'Read', file_path: '/repo/.env.example' })).deny).toBeUndefined()
 })
 
+test('a command the Monitor tool runs is checked as one of Bash', async ($, on) => {
+  engine(on)
+
+  const watch = (command: string) => $.tool.call({ tool: 'Monitor', description: 'log', timeout_ms: 5_000, command })
+  expect((await watch('cat .env')).deny).toContain('secret-file')
+  expect((await watch('git push --force && gh run watch')).deny).toContain('git-force-push')
+  expect((await watch('tail -f app.log')).deny).toBeUndefined()
+  // A Monitor on a WebSocket has no command
+  expect((await $.tool.call({ tool: 'Monitor', description: 'feed', timeout_ms: 5_000, ws: { url: 'wss://example.com' } })).deny).toBeUndefined()
+
+  expect((await $.command.run(guard(''))).text).toContain('Monitor · secret-file · cat .env')
+})
+
 test('honours userConfig', { options: { destructive: false, protectPaths: ['migrations/**'] } }, async ($, on) => {
   engine(on)
 
@@ -101,6 +114,7 @@ test('a call guard could not check is refused, not run', async ($, on) => {
   const call = (args: object) => $.tool.call(args as never)
   for (const args of [
     { tool: 'Bash', command: 'ls' },
+    { tool: 'Monitor', description: 'log', timeout_ms: 5_000, command: 'ls' },
     { tool: 'Read', file_path: '/repo/README.md' },
     { tool: 'Edit', file_path: '/repo/README.md', old_string: 'a', new_string: 'b' },
     { tool: 'Write', file_path: '/repo/README.md', content: '' },
