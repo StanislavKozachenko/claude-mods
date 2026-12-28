@@ -67,7 +67,7 @@ const KEY_LINE = String.raw`(?:\\r)?(?:\\n|\r?\n)(?:[ \t]*\d+(?:\t|→|:)|[^\s:\
 
 /**
  * The private part of a PuTTY key: `Private-Lines: 8`, as many lines of base64,
- * and the MAC, which tells a guessed passphrase from a wrong one. A line may
+ * and the MAC, which tells a right guess of the passphrase from a wrong one. A line may
  * have what a tool puts before it, and its break may be the `\\n` of a JSON
  * string. A line of fewer than 16 characters counts as the last only.
  */
