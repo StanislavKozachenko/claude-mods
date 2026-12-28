@@ -28,6 +28,14 @@ async function settle($: EngineInterface, stats: TurnStats): Promise<TurnStats> 
   return { ...stats, ...(costUsd === undefined ? {} : { costUsd }) }
 }
 
+/** The stored summaries, put into the session's state. */
+async function restoreLines($: EngineInterface) {
+  const stored = await $.store.get(STORE_KEY)
+  if (stored !== null && typeof stored === 'object') {
+    await update($, lines, record => ({ ...(stored as Record<string, TurnStats>), ...record }))
+  }
+}
+
 /** Subagents run turns of their own inside the main one; only the main turn is summarized. */
 const isSubagent = (e: object) => 'agentId' in e && e.agentId !== undefined
 
@@ -36,12 +44,17 @@ export const register: Register = (on, options) => {
   const isCostShown = options.cost !== false
 
   on('session.start', async ($, e, next) => {
-    const stored = await $.store.get(STORE_KEY)
-    if (stored !== null && typeof stored === 'object') {
-      await update($, lines, record => ({ ...(stored as Record<string, TurnStats>), ...record }))
-    }
+    await restoreLines($)
 
     return next(e)
+  })
+
+  // `/resume`, `/branch` and `/clear` drop the session's state, and no `session.start` follows
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    await restoreLines($)
+
+    return loaded
   })
 
   on('turn.start', async ($, e, next) => {
