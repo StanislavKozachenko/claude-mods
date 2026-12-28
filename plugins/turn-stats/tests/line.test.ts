@@ -113,6 +113,16 @@ test('a resumed session draws the stored summary', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /2 tools \(Read 2\)/ })).toBeDefined()
 })
 
+test('a transcript resumed inside a running session draws the stored summary', async ($, on) => {
+  // The kit gives no new conversation: a state nothing has written yet stands for a dropped one
+  engine(on, { lines: { [ROW]: { tools: { Read: 2 }, failed: 0, files: [] } } })
+  on('session.load', () => ({ skip: 'no engine' }) as never)
+  await $.session.load({ id: 's1' } as never)
+
+  const ui = await $.ui.mount({ plugin: 'turn-stats', surface: 'terminal', ...LINE, props: LINE.props as never })
+  expect(await ui.find({ type: 'Text', text: /2 tools \(Read 2\)/ })).toBeDefined()
+})
+
 test("a turn without a line does not lend its summary to the next turn's", async ($, on) => {
   const { session } = engine(on)
 
