@@ -76,6 +76,28 @@ test('/guard off is refused when it does not come from the person', async ($, on
   expect((await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })).deny).toContain('git-reset-hard')
 })
 
+// The kit gives no new conversation, so the test drops the state itself, as Claude Code does on a /clear
+test('the status line is drawn again after a /clear', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_700_000_000_000 })
+  let isCleared = false
+  const statuses: (string | undefined)[] = []
+  on('ui.status', (_$, e) => {
+    statuses.push(e.text)
+    return { value: undefined } as never
+  })
+  on('state.get', (_$, e, next) => (isCleared ? ({ value: { value: undefined, version: 0 } } as never) : next(e)))
+  on('session.load', () => {
+    isCleared = true
+    return { skip: 'no engine' } as never
+  })
+  await $.command.run(guard('off'))
+  expect(statuses).toEqual(['guard: paused'])
+
+  await $.session.load({ messages: [] })
+  await clock.advance(1)
+  expect(statuses).toEqual(['guard: paused', undefined])
+})
+
 test('PowerShell calls get the same rules, in PowerShell syntax', async ($, on) => {
   engine(on)
 

@@ -120,6 +120,15 @@ export const register: Register = (on, options) => {
     return verdict ? deny($, tool, verdict) : next(e)
   }).catch(refuse)
 
+  // `/clear`, `/resume` and `/branch` drop the session's state, once this hook is through:
+  // the status line would go on showing what stood there
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    $.clock.after(0, () => void showStatus($))
+
+    return loaded
+  })
+
   on('command.run', { command: 'guard' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
 
