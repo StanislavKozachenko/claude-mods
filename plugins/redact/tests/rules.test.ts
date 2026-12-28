@@ -180,6 +180,25 @@ describe('secret-named values', () => {
     }
   })
 
+  test('docker compose logs, with or without a timestamp', async () => {
+    for (const prefix of ['web-1  | ', 'web-1  | 2026-12-28T10:00:00.123456789Z ', '2026-12-28T10:00:00+01:00 ', 'app.log:12:web-1  | ', '    12→my_app.web.1 | ']) {
+      for (const [open, close] of [['DB_PASSWORD=', ''], ['export API_KEY="', '"'], ['password: ', '']] as const) {
+        const line = `${prefix}${open}hunter2-is-not-real${close}`
+        expect(redactText(line, rules, allow).text).toBe(`${prefix}${open}[redacted:secret-value]${close}`)
+      }
+    }
+    for (const line of [
+      'web-1  | listening on 8080',
+      'web-1  | token: string',
+      'web-1  | TOKEN_URL=https://example.com/token',
+      'web-1  | password = settings.PASSWORD',
+      'SECRET=$TOKEN | API_KEY=$KEY deploy',
+      '| password | the account password, required |',
+    ]) {
+      expect(redactText(line, rules, allow).text).toBe(line)
+    }
+  })
+
   test('placeholders, numbers, types and references stay', async () => {
     for (const text of [
       'DB_PASSWORD=changeme',
@@ -495,5 +514,15 @@ describe('redactBlocks', () => {
     expect(content[2]).toEqual({ type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: 'DB_PASSWORD=[redacted:secret-value]' }] })
     expect(content[3]).toEqual({ type: 'text', text: '[redacted:aws-access-key]' })
     expect(hits).toEqual({ 'github-token': 1, 'secret-value': 1, 'aws-access-key': 1 })
+  })
+
+  test('what a background task said, between its tags', async () => {
+    const note = (event: string) => `<task-notification>\n<summary>Monitor event: "env"</summary>\n<event>${event}</event>\n</task-notification>`
+    const read = (text: string) => (redactBlocks([{ type: 'text', text }], rules, allow).content[0] as { text?: unknown }).text
+
+    expect(read(note('DB_PASSWORD=hunter2-is-not-real'))).toBe(note('DB_PASSWORD=[redacted:secret-value]'))
+    expect(read(note('password: hunter2-is-not-real'))).toBe(note('password: [redacted:secret-value]'))
+    expect(read('<result>API_KEY=hunter2-is-not-real\nPORT=80</result>')).toBe('<result>API_KEY=[redacted:secret-value]\nPORT=80</result>')
+    expect(read(note('tests passed'))).toBe(note('tests passed'))
   })
 })
