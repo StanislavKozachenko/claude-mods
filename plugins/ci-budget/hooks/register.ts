@@ -47,6 +47,8 @@ type RunCache = Record<string, { minutes: Record<string, number>; quotaMinutes: 
 /** The highest warnAt level already announced, and the month it was announced in. */
 let warnedAt = 0
 let warnedPeriod = ''
+/** The last measurement, to put back when a new conversation starts without the session's state. */
+let latest: CiBudgetSnapshot | undefined
 /** The share of the included minutes from which the status line shows it. */
 let statusFrom = 50
 let stopWatch: (() => void) | undefined
@@ -149,6 +151,7 @@ async function measure($: EngineInterface, options: Options): Promise<CiBudgetSn
       hints: [setupHint(me.stderr, { owner: 'GitHub', ownerType: 'User' })],
       at: now.getTime(),
     }
+    latest = result
     await update($, snapshot, () => result)
     return result
   }
@@ -249,6 +252,7 @@ async function measure($: EngineInterface, options: Options): Promise<CiBudgetSn
     }
   }
 
+  latest = result
   await update($, snapshot, () => result)
   await warnOnThreshold($, result, options)
   await showStatus($)
@@ -483,6 +487,17 @@ export const register: Register = (on, raw) => {
     if (typeof text !== 'string') return ran
     const measured = await read($, snapshot)
     return withLint($, ran, e.file_path, text, measured?.isPrivate)
+  })
+
+  // `/clear`, `/resume` and `/branch` drop the session's state, and no `session.start` follows:
+  // without the measurement nothing would be blocked until the next one
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    if (latest !== undefined) await update($, snapshot, () => latest!)
+    // The state is gone once this hook is through
+    $.clock.after(0, () => void showStatus($))
+
+    return loaded
   })
 
   on('command.run', { command: 'ci-budget' }, async ($, e) => {
