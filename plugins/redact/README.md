@@ -47,7 +47,7 @@ If redact itself fails on a row (its hook throws or runs out of time), the row's
 
 ## `/redact`
 
-`/redact` shows what was hidden this session by kind; the status line shows the count. `/redact off` lets secrets through for the session, `/redact on` resumes; both only from the person at the prompt, never from another agent or a channel.
+`/redact` shows what was hidden this session by kind; the status line shows the count. `/redact off` lets secrets through for the session, until `/clear`, `/resume` or `/branch` at the latest; `/redact on` resumes; both only from the person at the prompt, never from another agent or a channel.
 
 ## Options
 
