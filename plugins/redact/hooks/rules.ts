@@ -44,6 +44,12 @@ const PREFIX_DASH = String.raw`-(?:(?![A-Za-z0-9_.-])|(?=(?:export|set)[ \t])|(?
  */
 const LINE_PREFIX = String.raw`(?:[ \t]*\d+(?:\t|→|:)|(?:[A-Za-z]:)?[^\s:]*?(?:[:-]\d+)?(?::|${PREFIX_DASH}))?`
 
+/**
+ * What stands before a line in a log: the service `docker compose logs` names
+ * (`web-1  | `), a timestamp (`logs -t`), or both.
+ */
+const LOG_PREFIX = String.raw`(?:[A-Za-z0-9][\w.-]*[ \t]*\|[ \t]+)?(?:\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)[ \t]+)?`
+
 /** What stands between two words of a `.netrc`: spaces, or a line break and what a tool puts before the next line. */
 const NETRC_GAP = String.raw`(?:[ \t]+|\r?\n(?:[ \t]*\d+(?:\t|→|:)|[^\s:]*(?::(?:\d+:)?|-\d+-))?[ \t]*)`
 
@@ -130,7 +136,7 @@ export const GENERIC_RULES: Rule[] = [
   {
     kind: 'secret-value',
     pattern: new RegExp(
-      String.raw`(?<pre>^(?=.*${NAME_WORD})${LINE_PREFIX}${LINE_MARK}[ \t]*(?:-[ \t]+["']?)?(?:(?:export|set)[ \t]+)?(?<name>${SECRET_NAME})(?<eq>[ \t]*=[ \t]*)["']?)(?<secret>[^\s"'#][^\s"']*)`,
+      String.raw`(?<pre>^(?=.*${NAME_WORD})${LINE_PREFIX}${LOG_PREFIX}${LINE_MARK}[ \t]*(?:-[ \t]+["']?)?(?:(?:export|set)[ \t]+)?(?<name>${SECRET_NAME})(?<eq>[ \t]*=[ \t]*)["']?)(?<secret>[^\s"'#][^\s"']*)`,
       'gim',
     ),
   },
@@ -189,7 +195,7 @@ export const GENERIC_RULES: Rule[] = [
   {
     kind: 'secret-value',
     pattern: new RegExp(
-      String.raw`(?<pre>^(?=.*${KEY_WORD})${LINE_PREFIX}${LINE_MARK}[ \t]*(?:-[ \t]+)?["']?(?<name>${SECRET_KEY})["']?(?<colon>:[ \t]+))(?<secret>[^\s"'#|>&*!{\[%@${'`'}]\S*)(?=[ \t]+#|[ \t]*\r?$)`,
+      String.raw`(?<pre>^(?=.*${KEY_WORD})${LINE_PREFIX}${LOG_PREFIX}${LINE_MARK}[ \t]*(?:-[ \t]+)?["']?(?<name>${SECRET_KEY})["']?(?<colon>:[ \t]+))(?<secret>[^\s"'#|>&*!{\[%@${'`'}]\S*)(?=[ \t]+#|[ \t]*\r?$)`,
       'gim',
     ),
   },
@@ -317,6 +323,14 @@ export function addHits(into: Hits, from: Hits): Hits {
 
 export const countHits = (hits: Hits) => Object.values(hits).reduce((sum, n) => sum + n, 0)
 
+/**
+ * The tags Claude Code puts right before and after what a background task said:
+ * `<event>DB_PASSWORD=…</event>` for a line a Monitor printed, `<result>…` for a
+ * subagent's answer. What is between them is read as a text of its own, since
+ * several rules look for the start or the end of a line.
+ */
+const TASK_TAG = /(<\/?(?:event|result)>)/
+
 type Block = { type: string; [field: string]: unknown }
 
 /** What stands in for text redact could not check. */
@@ -341,9 +355,14 @@ export function withholdBlocks(content: readonly Block[]): Block[] {
 export function redactBlocks(content: readonly Block[], rules: Rule[], allow: ReadonlySet<string>): { content: Block[]; hits: Hits } {
   let hits: Hits = {}
   const redact = (text: string) => {
-    const result = redactText(text, rules, allow)
-    hits = addHits(hits, result.hits)
-    return result.text
+    // Every second part is a tag
+    const parts = text.split(TASK_TAG).map((part, i) => {
+      if (i % 2 === 1) return part
+      const result = redactText(part, rules, allow)
+      hits = addHits(hits, result.hits)
+      return result.text
+    })
+    return parts.join('')
   }
   const redactInner = (inner: unknown): unknown => {
     if (typeof inner === 'string') return redact(inner)
