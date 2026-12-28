@@ -96,6 +96,26 @@ describe('known formats', () => {
     expect(clean(`before\n${pgp}\nafter`)).toBe('before\n[redacted:private-key]\nafter')
   })
 
+  test('the private part of a PuTTY key goes, its header and public key stay', async () => {
+    const line = 'FAKEfake01'.repeat(6) + 'abcd'
+    const head = ['PuTTY-User-Key-File-3: ssh-rsa', 'Encryption: none', 'Comment: me@host', 'Public-Lines: 2', line, 'AAAApub==', 'Private-Lines: 3']
+    const secret = [line, line, 'FAKE12==', 'Private-MAC: ' + '0a'.repeat(32)]
+    const whole = [...head, ...secret]
+    const show = (prefix: (n: number) => string, lines: string[]) => lines.map((text, i) => prefix(i + 1) + text).join('\n')
+
+    for (const prefix of [() => '', (n: number) => `    ${n}→`, (n: number) => `keys/a.ppk:${n}:`, (n: number) => `a.ppk-${n}-`]) {
+      const expected = show(prefix, [...head, '[redacted:private-key]'])
+      expect(redactText(show(prefix, whole), rules, allow).text).toBe(expected)
+      // Cut before its end: `head -9 key.ppk`
+      expect(redactText(show(prefix, whole.slice(0, 9)), rules, allow).text).toBe(expected)
+    }
+    expect(redactText(JSON.stringify({ key: whole.join('\r\n') }), rules, allow).text).toBe(JSON.stringify({ key: [...head, '[redacted:private-key]'].join('\r\n') }))
+    expect(redactText(`${whole.join('\n')}\nDone\nName: app\n`, rules, allow).text).toBe(`${[...head, '[redacted:private-key]'].join('\n')}\nDone\nName: app\n`)
+    for (const text of ['Private-Lines: 3\nhow many lines follow', 'Private-Lines: the count\nPrivate-MAC: the hash']) {
+      expect(redactText(text, rules, allow).text).toBe(text)
+    }
+  })
+
   test('a private key block cut before its end goes too', async () => {
     const begin = '-----BEGIN RSA PRIVATE KEY-----'
     const line = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj'

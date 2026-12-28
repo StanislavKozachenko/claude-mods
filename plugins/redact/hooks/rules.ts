@@ -65,11 +65,22 @@ const KEY_BEGIN = String.raw`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?---
  */
 const KEY_LINE = String.raw`(?:\\r)?(?:\\n|\r?\n)(?:[ \t]*\d+(?:\t|→|:)|[^\s:\\]*(?::(?:\d+:)?|-\d+-))?[ \t]*(?:[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]+(?=\s*$)|(?:Proc-Type|DEK-Info|Version|Comment|Hash):[^\r\n\\]*|(?=[\r\n\\]))`
 
+/**
+ * The private part of a PuTTY key: `Private-Lines: 8`, as many lines of base64,
+ * and the MAC, which tells a guessed passphrase from a wrong one. A line may
+ * have what a tool puts before it, and its break may be the `\\n` of a JSON
+ * string. A line of fewer than 16 characters counts as the last only.
+ */
+const PPK_BREAK = String.raw`(?:\\r)?(?:\\n|\r?\n)(?:[ \t]*\d+(?:\t|→|:)|(?!Private-MAC:)[^\s:\\]*(?::(?:\d+:)?|-\d+-))?[ \t]*`
+const PPK_MAC = String.raw`Private-MAC:[ \t]*[0-9a-f]+`
+const PPK_LINE = String.raw`(?:[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]+(?=\s*$|${PPK_BREAK}Private-MAC:))`
+
 /** Well-known formats: precise enough to redact wherever they appear. */
 export const FORMAT_RULES: Rule[] = [
   { kind: 'private-key', pattern: new RegExp(String.raw`${KEY_BEGIN}[\s\S]*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`, 'g') },
   // Cut before its last line: `head -20 key.pem`, a part of a file, a long output
   { kind: 'private-key', pattern: new RegExp(`${KEY_BEGIN}(?:${KEY_LINE})+`, 'g') },
+  { kind: 'private-key', pattern: new RegExp(String.raw`(?<pre>Private-Lines:[ \t]*\d+${PPK_BREAK})(?<secret>[A-Za-z0-9+/=]{16,}(?:${PPK_BREAK}${PPK_LINE})*(?:${PPK_BREAK}${PPK_MAC})?)`, 'g') },
   { kind: 'aws-access-key', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   { kind: 'aws-secret-key', pattern: /(?<pre>aws_secret_access_key["']?\s*[=:]\s*["']?)(?<secret>[A-Za-z0-9/+=]{40})/gi },
   { kind: 'github-token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g },
