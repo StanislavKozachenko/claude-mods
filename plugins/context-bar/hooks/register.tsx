@@ -40,6 +40,11 @@ async function measure($: EngineInterface) {
   await update($, snapshot, () => next)
 }
 
+/** The person's stored choice, put into the session's state. */
+async function restoreChoice($: EngineInterface) {
+  if ((await $.store.get(HIDDEN_KEY)) === true) await update($, isHidden, () => true)
+}
+
 async function measureIfStale($: EngineInterface, refreshMs: number) {
   if ((await $.clock.now()) - measuredAt >= refreshMs) await measure($)
 }
@@ -54,8 +59,7 @@ export const register: Register = (on, options) => {
       description: 'Show or hide the context window bar above the prompt',
       argumentHint: '[on|off]',
     })
-    const stored = await $.store.get(HIDDEN_KEY)
-    if (stored === true) await update($, isHidden, () => true)
+    await restoreChoice($)
 
     const started = await next(e)
     await measure($)
@@ -77,9 +81,11 @@ export const register: Register = (on, options) => {
     return compacted
   })
 
-  // `/clear`, `/resume` and `/rewind` swap the conversation, and no `session.start` follows
+  // `/clear`, `/resume` and `/rewind` swap the conversation, and the session's state goes with the
+  // old one; no `session.start` follows
   on('session.load', async ($, e, next) => {
     const loaded = await next(e)
+    await restoreChoice($)
     await measure($)
 
     return loaded

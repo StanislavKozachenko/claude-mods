@@ -155,6 +155,16 @@ test('measures again once a /clear, /resume or /rewind settles', async ($, on) =
   expect(calls.usage).toBe(before + 1)
 })
 
+test('stays hidden after a /clear, which drops the state of the session', async ($, on) => {
+  // The kit gives no new conversation: a state nothing has written yet stands for a dropped one
+  engine(on, 60, { isHidden: true })
+  on('session.load', () => ({ skip: 'no engine' }) as never)
+  await $.session.load({} as never)
+
+  const ui = await $.ui.mount({ plugin: 'context-bar', surface: 'terminal', ...BAND, props: BAND.props as never })
+  expect(await ui.find({ type: 'Text', text: /120k/ })).toBeUndefined()
+})
+
 test('with auto-compaction on, the summary says how much is left before it', async ($, on) => {
   engine(on, 60, {}, { isAutoCompactEnabled: true, autoCompactThreshold: 167_000 })
   await $.command.run(command('on'))
