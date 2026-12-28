@@ -7,6 +7,53 @@ const PUSH = { isDispatch: false, isPush: true }
 const DISPATCH = { isDispatch: true, isPush: false }
 
 describe('triggersOf', () => {
+  test('a dispatch through the API is one like gh workflow run', async () => {
+    const path = 'repos/acme/site/actions/workflows/ci.yml/dispatches'
+    for (const command of [
+      `gh api -X POST ${path} -f ref=main`,
+      `gh api --method=post /${path} --input body.json`,
+      `gh api ${path} -f ref=main -f 'inputs[env]=prod'`,
+      `gh api -H 'Accept: application/vnd.github+json' -XPOST https://api.github.com/${path}`,
+      `bash -c "gh api ${path} -F ref=main"`,
+    ]) {
+      expect([command, triggersOf(command)]).toEqual([command, { ...DISPATCH, dispatchRepo: 'acme/site' }])
+    }
+    // gh or the shell fills the repo in
+    expect(triggersOf("gh api -X POST 'repos/{owner}/{repo}/actions/workflows/7/dispatches' -f ref=main")).toEqual(DISPATCH)
+    expect(triggersOf('cd ../other && gh api -X POST "repos/$REPO/actions/workflows/7/dispatches" -f ref=main')).toEqual({ ...DISPATCH, dispatchDir: '../other' })
+
+    for (const command of [
+      'gh api repos/acme/site/actions/runs',
+      'gh api repos/acme/site/actions/workflows/ci.yml',
+      'gh api -X GET repos/acme/site/actions/workflows/ci.yml/runs -f status=failure',
+      `gh api ${path}`,
+      'gh api -X POST repos/acme/site/issues -f title=dispatches',
+      `gh api -X POST repos/acme/site/issues -f ${path}`,
+      'gh api -X POST repos/acme/site/dispatches -f event_type=build',
+      'gh api -X POST repos/acme/site/actions/runs/7/cancel',
+    ]) {
+      expect([command, triggersOf(command)]).toEqual([command, NONE])
+    }
+  })
+
+  test('gh run rerun, with the run or the job it names', async () => {
+    for (const [command, reruns] of [
+      ['gh run rerun 7', [{ run: '7' }]],
+      ['gh run rerun 7 --failed', [{ run: '7' }]],
+      ['gh run rerun --failed 7 -d', [{ run: '7' }]],
+      ['gh run rerun --job 12', [{ job: '12' }]],
+      ['gh run rerun -j=12', [{ job: '12' }]],
+      ['gh run rerun -R acme/site 7', [{ repo: 'acme/site', run: '7' }]],
+      ['cd ../other && gh run rerun 7', [{ dir: '../other', run: '7' }]],
+      ['gh run rerun 7 --failed; bash -c "gh run rerun 8"', [{ run: '7' }, { run: '8' }]],
+    ] as const) {
+      expect([command, triggersOf(command)]).toEqual([command, { ...NONE, reruns }])
+    }
+    for (const command of ['gh run rerun "$ID"', 'gh run rerun', 'gh run rerun --help', 'gh run view 7', 'gh run watch 7', 'echo gh run rerun 7']) {
+      expect([command, triggersOf(command)]).toEqual([command, NONE])
+    }
+  })
+
   test('a push, however it is spelled', async () => {
     for (const command of [
       'git push',

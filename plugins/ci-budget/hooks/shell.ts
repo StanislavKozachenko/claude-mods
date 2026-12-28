@@ -342,7 +342,7 @@ const MAX_DEPTH = 4
 
 /** What of a command line starts workflow runs. */
 export type Triggers = {
-  /** It runs `gh workflow run`. */
+  /** It runs `gh workflow run`, or `gh api` with a POST to a workflow's `dispatches`. */
   isDispatch: boolean
   /** It runs a `git push` that sends something: not `--dry-run`. */
   isPush: boolean
@@ -354,10 +354,60 @@ export type Triggers = {
   dispatchRepo?: string
   /** The folder and the repo of each dispatch after the first, for a line that runs several. */
   moreDispatches?: Target[]
+  /** Each `gh run rerun` that names its run or its job by number. */
+  reruns?: Rerun[]
 }
 
 /** Where a dispatch goes: the folder it runs in and the repo it names, when the line says. */
 export type Target = { dir?: string | undefined; repo?: string | undefined }
+
+/** What `gh run rerun` starts again: a run by its id, or the run of a job by the job's. */
+export type Rerun = Target & { run?: string; job?: string }
+
+/** The options of `gh run rerun` and of `gh api` that take a value in the next word. */
+const RERUN_VALUED = new Set(['-j', '--job', '-R', '--repo'])
+const API_VALUED = new Set(['-X', '--method', '-f', '--raw-field', '-F', '--field', '-H', '--header', '-q', '--jq', '-t', '--template', '-p', '--preview', '--input', '--hostname', '--cache'])
+
+/** The first argument that is neither an option nor the value of one. */
+const firstPlain = (args: readonly string[], valued: ReadonlySet<string>) =>
+  args.find((arg, i) => !arg.startsWith('-') && !valued.has(args[i - 1] ?? ''))
+
+/** The value of an option, in its own word or the next: `-j 7`, `-j7`, `--job=7`. */
+function optionValue(args: readonly string[], short: string, long: string): string | undefined {
+  for (const [i, arg] of args.entries()) {
+    if (arg === short || arg === long) return args[i + 1]
+    if (arg.startsWith(`${long}=`)) return arg.slice(long.length + 1)
+    if (!arg.startsWith('--') && arg.startsWith(short)) return arg.slice(short.length).replace(/^=/, '')
+  }
+
+  return undefined
+}
+
+/** What `gh run rerun` is given: `7 --failed`, `--job 12`; undefined when only the shell knows the number: `"$ID"`. */
+function rerunOf(args: readonly string[]): Pick<Rerun, 'run' | 'job'> | undefined {
+  const job = optionValue(args, '-j', '--job')
+  if (job !== undefined) return /^\d+$/.test(job) ? { job } : undefined
+  const run = firstPlain(args, RERUN_VALUED)
+
+  return run !== undefined && /^\d+$/.test(run) ? { run } : undefined
+}
+
+/**
+ * The repo of a dispatch through the API: `gh api -X POST
+ * repos/acme/site/actions/workflows/ci.yml/dispatches -f ref=main`, a POST also
+ * without `-X` when it sends fields. Undefined for any other call; without
+ * `repo` when the path leaves it to gh (`{owner}/{repo}`) or to the shell.
+ */
+function apiDispatch(args: readonly string[]): { repo?: string } | undefined {
+  const path = firstPlain(args, API_VALUED)?.replace(/\?.*$/, '')
+  if (path === undefined || !/(?:^|\/)actions\/workflows\/[^/]+\/dispatches\/?$/.test(path)) return undefined
+  const isSending = args.some(arg => /^(?:-[fF]|--(?:raw-)?field\b|--input\b)/.test(arg))
+  const method = optionValue(args, '-X', '--method') ?? (isSending ? 'POST' : 'GET')
+  if (method.toUpperCase() !== 'POST') return undefined
+  const repo = /(?:^|\/)repos\/([\w.-]+\/[\w.-]+)\/actions\//.exec(path)?.[1]
+
+  return repo === undefined ? {} : { repo }
+}
 
 /** Adds a dispatch to what a line starts: the first in its own fields, the rest in `moreDispatches`. */
 function addDispatch(found: Triggers, { dir, repo }: Target) {
@@ -392,7 +442,7 @@ function cdTarget(args: readonly string[]): string | undefined {
 }
 
 /**
- * Finds the `gh workflow run` and `git push` a command line runs, alone or in
+ * Finds the `gh workflow run`, `gh run rerun` and `git push` a command line runs, alone or in
  * a compound command, behind `sudo`, `env` or `timeout`, in `$(…)`, or in
  * what a shell is handed (`bash -c "…"`, `eval`, a heredoc to `sh`). Text
  * that only mentions them is not a command, and asking for help runs nothing.
@@ -424,6 +474,14 @@ export function triggersOf(command: string, depth = 0, startDir?: string): Trigg
       let i = 0
       while (i < args.length && args[i]!.startsWith('-')) i += args[i]!.includes('=') ? 1 : 2
       if (args[i] === 'workflow' && args[i + 1] === 'run') addDispatch(found, { dir: here, repo: repoOption(args) })
+      const sent = args[i] === 'api' ? apiDispatch(args.slice(i + 1)) : undefined
+      if (sent) addDispatch(found, { dir: here, repo: sent.repo })
+      const rerun = args[i] === 'run' && args[i + 1] === 'rerun' ? rerunOf(args.slice(i + 2)) : undefined
+      if (rerun) {
+        const repo = repoOption(args)
+        const target = { ...(here === undefined ? {} : { dir: here }), ...(repo === undefined ? {} : { repo }) }
+        found.reruns = [...(found.reruns ?? []), { ...target, ...rerun }]
+      }
     }
     if (name === 'git' && !isHelp) {
       let i = 0
@@ -450,6 +508,7 @@ export function triggersOf(command: string, depth = 0, startDir?: string): Trigg
       const nested = triggersOf(script, depth + 1, here)
       if (nested.isDispatch) addDispatch(found, { dir: nested.dispatchDir, repo: nested.dispatchRepo })
       for (const target of nested.moreDispatches ?? []) addDispatch(found, target)
+      if (nested.reruns) found.reruns = [...(found.reruns ?? []), ...nested.reruns]
       if (!found.isPush && nested.pushDir !== undefined) found.pushDir = nested.pushDir
       found.isPush ||= nested.isPush
     }
