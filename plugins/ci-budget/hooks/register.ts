@@ -427,7 +427,9 @@ export const register: Register = (on, raw) => {
     return next(e)
   })
 
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+  // Monitor runs a shell command too: `gh workflow run ci.yml && gh run watch`
+  on('tool.call', { tool: ['Bash', 'Monitor'] }, async ($, e, next) => {
+    if (e.command === undefined) return next(e)
     const { isDispatch, isPush, pushDir, dispatchDir, dispatchRepo, moreDispatches = [] } = triggersOf(e.command)
     if (!isDispatch && !isPush) return next(e)
 

@@ -130,6 +130,10 @@ test('a command that only mentions gh workflow run is not denied', async ($, on)
     expect((await $.tool.call({ tool: 'Bash', command: mention })).deny).toBeUndefined()
   }
   expect((await $.tool.call({ tool: 'Bash', command: 'git pull && gh workflow run deploy.yml' })).deny).toContain('ci-budget blocked this')
+  // The Monitor tool runs a shell command too
+  const watch = (command: string) => $.tool.call({ tool: 'Monitor', description: 'CI', timeout_ms: 5_000, command })
+  expect((await watch('gh workflow run deploy.yml && gh run watch')).deny).toContain('ci-budget blocked this')
+  expect((await watch('gh run watch 7')).deny).toBeUndefined()
 })
 
 test('a workflow written with spend risks comes back with them for the model', async ($, on) => {
