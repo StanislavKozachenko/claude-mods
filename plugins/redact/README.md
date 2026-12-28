@@ -32,13 +32,13 @@ Each secret becomes `[redacted:<kind>]`, so the model knows a value was there an
 
 ## Where
 
-Rows from the outside world: tool results, rows tools hand over, what a `Monitor` or a subagent reports from the background, attachments (`@file`), settings-hook context and messages from other agents. Your own prompts pass untouched unless `prompts` is on: a key you paste on purpose is one you meant to give.
+Rows from the outside world: tool results, rows tools hand over, what a `Monitor` or a subagent reports from the background, attachments (`@file`), settings-hook context, messages from other agents, and what a command prints that you run with `!` (`!cat .env`, its output and its errors). Your own prompts, and the `!` command as you typed it, pass untouched unless `prompts` is on: a key you paste on purpose is one you meant to give.
 
 ## What it does not change
 
 The model and the API never receive the value. Two things keep it, as Claude Code stores them and no plugin can change them:
 
-- **your screen**: a tool's row draws from its own record, so you still see what the tool printed
+- **your screen**: a tool's row draws from its own record, so you still see what the tool printed. The output of a `!` command has no such record: you see `[redacted:…]` there too, in the transcript file as well. Run the command in another terminal, or after `/redact off`, to read the value
 - **the local transcript file**: next to each tool result Claude Code keeps that record (`toolUseResult`) as the tool made it
 
 So redact protects what leaves your machine and what the model can repeat, not the transcript on disk.

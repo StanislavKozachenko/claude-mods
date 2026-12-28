@@ -52,6 +52,27 @@ test('prompts: true redacts prompts too', { options: { prompts: true } }, async 
   expect(stored.at(-1)?.content).toEqual([{ type: 'text', text: 'use [redacted:github-token]' }])
 })
 
+test('what a ! command printed is redacted, the command as typed is not', async ($, on) => {
+  const stored = engine(on)
+  const seen = async (text: string) => {
+    await append($, 'command', [{ type: 'text', text }])
+    return (stored.at(-1)?.content as { text: string }[])[0]!.text
+  }
+
+  expect(await seen('<bash-stdout>DB_PASSWORD=hunter2-is-not-real\nPORT=80</bash-stdout><bash-stderr></bash-stderr>')).toBe(
+    '<bash-stdout>DB_PASSWORD=[redacted:secret-value]\nPORT=80</bash-stdout><bash-stderr></bash-stderr>',
+  )
+  expect(await seen('<bash-stdout></bash-stdout><bash-stderr>DB_PASSWORD=hunter2-is-not-real\n</bash-stderr>')).toBe(
+    '<bash-stdout></bash-stdout><bash-stderr>DB_PASSWORD=[redacted:secret-value]\n</bash-stderr>',
+  )
+  for (const typed of [`<bash-input>export TOKEN=${SECRET}</bash-input>`, `<command-name>/deploy</command-name><command-args>${SECRET}</command-args>`]) {
+    expect(await seen(typed)).toBe(typed)
+  }
+
+  await $.command.run(command('off'))
+  expect(await seen(`<bash-stdout>${SECRET}</bash-stdout><bash-stderr></bash-stderr>`)).toContain(SECRET)
+})
+
 test('/redact counts what was hidden; /redact off pauses it for the person only', async ($, on) => {
   const stored = engine(on)
   await append($, 'tool-result', [{ type: 'text', text: `${SECRET} AKIAFAKEFAKE12345678 ${SECRET}` }])
@@ -105,6 +126,9 @@ test('a row redact could not check goes on with its text withheld', async ($, on
   expect(content[0]).toEqual({ type: 'tool_result', tool_use_id: 't1', content: UNCHECKED })
   expect(content[1]).toEqual({ type: 'text', text: UNCHECKED })
   expect(content[2]?.type).toBe('image')
+
+  await append($, 'command', [{ type: 'text', text: `<bash-stdout>${SECRET}</bash-stdout><bash-stderr></bash-stderr>` }])
+  expect(stored.at(-1)?.content).toEqual([{ type: 'text', text: UNCHECKED }])
 
   // A door redact does not read never waits on what failed
   await append($, 'prompt', [{ type: 'text', text: 'hello' }])

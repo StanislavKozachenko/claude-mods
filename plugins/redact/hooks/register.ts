@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, SessionAppendInput } from 'claude-code'
 
-import { addHits, buildRules, countHits, redactBlocks, withholdBlocks } from './rules'
+import { addHits, buildRules, countHits, isShellOutput, redactBlocks, withholdBlocks } from './rules'
 
 const hits = atom({ plugin: 'redact', key: 'hits' } as const, {})
 const isPaused = atom({ plugin: 'redact', key: 'isPaused' } as const, false)
@@ -22,6 +22,10 @@ export const register: Register = (on, options) => {
   const { rules, allow, problems } = buildRules(options)
   const doors = new Set(DOORS)
   if (options.prompts === true) doors.add('prompt')
+  // By the door `command` come slash commands, which are the person's words, and
+  // what a `!` command printed, which is not
+  const isRead = ({ door, message }: SessionAppendInput) =>
+    doors.has(door) || (door === 'command' && isShellOutput(message.content))
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -46,7 +50,7 @@ export const register: Register = (on, options) => {
   // The row as the chain answers it is what the transcript keeps and the next
   // request sends: a secret replaced here never reaches the model.
   on('session.append', async ($, e, next) => {
-    if (!doors.has(e.door) || (await read($, isPaused))) return next(e)
+    if (!isRead(e) || (await read($, isPaused))) return next(e)
 
     const redacted = redactBlocks(e.message.content, rules, allow)
     if (countHits(redacted.hits) === 0) return next(e)
@@ -59,7 +63,7 @@ export const register: Register = (on, options) => {
     // A hook that fails (throws, outlasts its budget) is skipped and the row
     // goes on as it came. A row already passed on stands; one that was not
     // checked goes on with its text withheld.
-    if (next.called || !doors.has(e.door)) return next(e)
+    if (next.called || !isRead(e)) return next(e)
     if (await read($, isPaused).catch(() => false)) return next(e)
 
     return next({ ...e, message: { ...e.message, content: withholdBlocks(e.message.content) } })

@@ -335,14 +335,22 @@ export function addHits(into: Hits, from: Hits): Hits {
 export const countHits = (hits: Hits) => Object.values(hits).reduce((sum, n) => sum + n, 0)
 
 /**
- * The tags Claude Code puts right before and after what a background task said:
- * `<event>DB_PASSWORD=…</event>` for a line a Monitor printed, `<result>…` for a
- * subagent's answer. What is between them is read as a text of its own, since
+ * The tags Claude Code puts right before and after what a background task said
+ * (`<event>DB_PASSWORD=…</event>` for a line a Monitor printed, `<result>…` for a
+ * subagent's answer) or a `!` command printed (`<bash-stdout>…`). What is between them is read as a text of its own, since
  * several rules look for the start or the end of a line.
  */
-const TASK_TAG = /(<\/?(?:event|result)>)/
+const TASK_TAG = /(<\/?(?:event|result|bash-stdout|bash-stderr)>)/
 
 type Block = { type: string; [field: string]: unknown }
+
+/**
+ * Whether a row is what a command printed that the person ran with `!`:
+ * `<bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr>`. The command itself
+ * is a row of its own, `<bash-input>…`.
+ */
+export const isShellOutput = (content: readonly Block[]) =>
+  content.some(block => block.type === 'text' && typeof block.text === 'string' && /^\s*<bash-(?:stdout|stderr)>/.test(block.text))
 
 /** What stands in for text redact could not check. */
 export const UNCHECKED = `${placeholder('unchecked')} redact failed on this text and withheld it. Ask the user to look at it, or to pause redact with /redact off.`
