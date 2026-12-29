@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [redact 0.6.0] - 2026-12-29
+
+### Added
+
+- hide secrets in the output of ! commands (#273)
+
+### Fixed
+
+- draw the status line again after /clear (#266)
+- hide values in Monitor events and docker compose logs (#264)
+- hide the private part of a PuTTY key (#265)
+
+---
+
 ## [guard 0.7.1] - 2026-12-29
 
 ### Fixed
