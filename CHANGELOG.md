@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [ci-budget 0.3.0] - 2026-12-29
+
+### Added
+
+- follow gh run rerun and block a dispatch through gh api (#274)
+
+### Fixed
+
+- keep a new run watch when the one it replaced ends (#276)
+- see gh workflow run in the Monitor tool (#270)
+- keep the block after /clear (#269)
+
+---
+
 ## [turn-stats 0.2.2] - 2026-12-29
 
 ### Fixed
