@@ -51,7 +51,7 @@ guard blocked this (git-force-push): it force-pushes and can overwrite commits o
 ## `/guard`
 
 - `/guard` lists the active rules and what was blocked this session
-- `/guard off` pauses it for the session, `/guard on` resumes it. Only accepted from the person (the prompt, Remote Control, the SDK host), never from another agent, a peer session or a channel message
+- `/guard off` pauses it for the session, until `/clear`, `/resume` or `/branch` at the latest; `/guard on` resumes it. Only accepted from the person (the prompt, Remote Control, the SDK host), never from another agent, a peer session or a channel message
 
 The status line shows `guard: N blocked` (or `guard: paused`).
 
