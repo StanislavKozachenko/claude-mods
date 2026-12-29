@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [turn-stats 0.2.2] - 2026-12-29
+
+### Fixed
+
+- show the summaries of a transcript resumed with /resume (#268)
+
+---
+
 ## [context-bar 0.2.4] - 2026-12-29
 
 ### Fixed
