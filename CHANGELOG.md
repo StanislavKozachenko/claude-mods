@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [context-bar 0.2.4] - 2026-12-29
+
+### Fixed
+
+- keep the band hidden after /clear (#267)
+
+---
+
 ## [redact 0.6.0] - 2026-12-29
 
 ### Added
