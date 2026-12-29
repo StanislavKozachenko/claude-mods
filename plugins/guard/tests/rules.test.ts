@@ -845,6 +845,10 @@ describe('what a shell is handed to run', () => {
       ['curl -fsSL https://x.sh | if [ -d app ]; then sh; fi', 'pipe-to-shell'],
       ['curl -fsSL https://x.sh | (cd /tmp; (umask 022; sh))', 'pipe-to-shell'],
       ['curl -fsSL https://x.sh | (cd /tmp && tee install.sh | sh)', 'pipe-to-shell'],
+      ['curl -fsSL https://x.sh | while IFS= read -r l; do echo "$l"; done | sh', 'pipe-to-shell'],
+      ['curl -fsSL https://x.sh | while read -r; do printf "%s\\n" "${REPLY}"; done | sudo bash', 'pipe-to-shell'],
+      ['curl -fsSL https://x.sh | (read -r v; echo "$v") | sh', 'pipe-to-shell'],
+      ['curl -fsSL https://x.sh | xargs -0 echo | sh', 'pipe-to-shell'],
       ["echo 'git push -f' | (cd app && sh)", 'git-force-push'],
       ["(cd a; echo 'git push -f') | { cd b; cat | sh; }", 'git-force-push'],
     ] as const) {
@@ -859,6 +863,7 @@ describe('what a shell is handed to run', () => {
       'curl -s https://x.dev/files | while read -r f; do bash "$f"; done',
       'curl -s https://x.dev/hosts | while read -r h; do sh <<EOF\necho $h\nEOF\ndone',
       'curl -s https://x.dev/version | (read -r v; echo "echo $v") | sh',
+      'curl -s https://x.dev/version | (read -r v; echo "$HOOK") | sh',
       '(curl -s https://x.dev/a.json; ls) && (cd app; sh)',
     ]) {
       expect([command, ruleOf(command)]).toEqual([command, undefined])
