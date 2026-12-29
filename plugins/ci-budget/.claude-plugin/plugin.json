@@ -28,7 +28,7 @@
     "blockAt": {
       "type": "number",
       "title": "Block gh workflow run at (%)",
-      "description": "Deny `gh workflow run` from this share of the included minutes (billing data only); 0 never blocks",
+      "description": "Deny `gh workflow run`, and the same through `gh api`, from this share of the included minutes (billing data only); 0 never blocks",
       "default": 100
     },
     "includedMinutes": {
@@ -58,7 +58,7 @@
     "watch": {
       "type": "boolean",
       "title": "Watch runs after a push",
-      "description": "Follow the runs a git push or gh workflow run starts and flag stuck jobs",
+      "description": "Follow the runs a git push, gh workflow run or gh run rerun starts and flag stuck jobs",
       "default": true
     }
   }

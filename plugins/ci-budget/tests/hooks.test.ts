@@ -158,9 +158,14 @@ test('a command that only mentions gh workflow run is not denied', async ($, on)
     expect((await $.tool.call({ tool: 'Bash', command: mention })).deny).toBeUndefined()
   }
   expect((await $.tool.call({ tool: 'Bash', command: 'git pull && gh workflow run deploy.yml' })).deny).toContain('ci-budget blocked this')
+  const api = 'gh api -X POST repos/acme/backend/actions/workflows/deploy.yml/dispatches -f ref=main'
+  expect((await $.tool.call({ tool: 'Bash', command: api })).deny).toContain('ci-budget blocked this')
+  expect((await $.tool.call({ tool: 'Bash', command: 'gh api repos/acme/backend/actions/workflows/deploy.yml/runs' })).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: 'gh run rerun 7 --failed' })).deny).toBeUndefined()
   // The Monitor tool runs a shell command too
   const watch = (command: string) => $.tool.call({ tool: 'Monitor', description: 'CI', timeout_ms: 5_000, command })
   expect((await watch('gh workflow run deploy.yml && gh run watch')).deny).toContain('ci-budget blocked this')
+  expect((await watch(`${api} && gh run watch`)).deny).toContain('ci-budget blocked this')
   expect((await watch('gh run watch 7')).deny).toBeUndefined()
 })
 
@@ -250,6 +255,37 @@ test('watched runs show below statusFrom', async ($, on) => {
   await $.tool.call({ tool: 'Bash', command: 'git push' })
   await clock.advance(15_000)
   expect(statuses.at(-1)).toBe('CI 1 running')
+})
+
+test('gh run rerun is followed by the id of its run, or of the run of its job', async ($, on) => {
+  const run = (id: number, startedAt: string) => ({
+    stdout: { id, name: 'CI', status: 'in_progress', conclusion: null, html_url: '', run_started_at: startedAt },
+  })
+  const { asked, statuses, clock } = engine(on, {
+    ...BILLED,
+    'organizations/acme/settings/billing/usage': { stdout: usage(100) },
+    'repos/acme/backend/actions/runs/7': run(7, '2100-01-01T00:00:00Z'),
+    // Still the attempt before
+    'repos/acme/backend/actions/runs/8': run(8, '2020-01-01T00:00:00Z'),
+    'repos/acme/backend/actions/runs/7/jobs': { stdout: { jobs: [] } },
+    'repos/acme/backend/actions/jobs/12': { stdout: { run_id: 7 } },
+  })
+  await $.command.run(command('refresh'))
+  const polled = async (line: string, tool: 'Bash' | 'Monitor' = 'Bash') => {
+    asked.length = 0
+    statuses.length = 0
+    await $.tool.call((tool === 'Bash' ? { tool, command: line } : { tool, command: line, description: 'CI', timeout_ms: 5_000 }) as never)
+    await clock.advance(15_000)
+    return [asked.filter(path => /\/actions\/runs\/\d+$/.test(path)), statuses.at(-1)]
+  }
+
+  expect(await polled('gh run rerun 7 --failed')).toEqual([['repos/acme/backend/actions/runs/7'], 'CI 1 running'])
+  expect(await polled('gh run rerun --job 12')).toEqual([['repos/acme/backend/actions/runs/7'], 'CI 1 running'])
+  expect(await polled('gh run rerun 7 && gh run watch 7', 'Monitor')).toEqual([['repos/acme/backend/actions/runs/7'], 'CI 1 running'])
+  expect(await polled('gh run rerun 7; gh run rerun 8')).toEqual([
+    ['repos/acme/backend/actions/runs/7', 'repos/acme/backend/actions/runs/8'],
+    'CI 1 running',
+  ])
 })
 
 test('a dry-run push and a commit message that mentions a push start no watch', async ($, on) => {

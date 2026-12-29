@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { CiBudgetSnapshot, CiBudgetWatch } from '../types'
 import { isWorkflowPath, lintWorkflow } from './lint'
 import { triggersOf } from './shell'
-import type { Target } from './shell'
+import type { Rerun, Target } from './shell'
 import {
   INCLUDED_MINUTES,
   actionsBudget,
@@ -295,8 +295,27 @@ function watchSummary(watching: CiBudgetWatch): string {
   return failed > 0 ? `✗ ${failed} failed` : '✓'
 }
 
-/** Polls the runs a push or a dispatch started until they finish. */
-function startWatch($: EngineInterface, repo: string, query: string, trigger: string, options: Options) {
+/** The ids of the runs a line starts again, all of one repo; a job is asked for its run. */
+async function rerunIds($: EngineInterface, repo: string, reruns: readonly Rerun[]): Promise<string[]> {
+  const ids = new Set<string>()
+  for (const { run, job } of reruns) {
+    if (run !== undefined) ids.add(run)
+    else {
+      const asked = await gh($, `repos/${repo}/actions/jobs/${job}`)
+      const id = asked.ok ? (asked.data as { run_id?: number }).run_id : undefined
+      if (id !== undefined) ids.add(String(id))
+    }
+  }
+
+  return [...ids]
+}
+
+/**
+ * Polls the runs a push, a dispatch or a rerun started until they finish.
+ * `paths` list runs or name one each. A run started again keeps its id: with
+ * `since`, one whose last attempt began earlier is the attempt before.
+ */
+function startWatch($: EngineInterface, repo: string, paths: readonly string[], trigger: string, options: Options, since = 0) {
   stopWatch?.()
   const startedAt = Date.now()
   let isPolling = false
@@ -305,9 +324,14 @@ function startWatch($: EngineInterface, repo: string, query: string, trigger: st
     if (isPolling) return
     isPolling = true
     try {
-      const listed = await gh($, `repos/${repo}/actions/runs?${query}&per_page=30`)
-      if (!listed.ok) return
-      const runs = ((listed.data as { workflow_runs?: Record<string, unknown>[] }).workflow_runs ?? []).map(run => ({
+      const found: Record<string, unknown>[] = []
+      for (const path of paths) {
+        const answer = await gh($, `repos/${repo}/actions/${path}`)
+        if (!answer.ok) return
+        const { workflow_runs: listed } = answer.data as { workflow_runs?: Record<string, unknown>[] }
+        found.push(...(listed ?? (path.startsWith('runs?') ? [] : [answer.data as Record<string, unknown>])))
+      }
+      const runs = found.filter(run => since === 0 || Date.parse(String(run.run_started_at)) >= since).map(run => ({
         id: Number(run.id),
         name: String(run.name ?? run.display_title ?? 'workflow'),
         status: String(run.status),
@@ -332,7 +356,7 @@ function startWatch($: EngineInterface, repo: string, query: string, trigger: st
       await update($, watch, () => ({ trigger, runs, stuck }))
       await showStatus($)
 
-      const isDone = runs.length > 0 && runs.every(run => run.status === 'completed')
+      const isDone = runs.length > 0 && runs.length === found.length && runs.every(run => run.status === 'completed')
       const isQuiet = runs.length === 0 && Date.now() - startedAt > 5 * 60_000
       if (isDone || isQuiet || Date.now() - startedAt > 3 * 60 * 60_000) {
         stopWatch?.()
@@ -434,8 +458,8 @@ export const register: Register = (on, raw) => {
   // Monitor runs a shell command too: `gh workflow run ci.yml && gh run watch`
   on('tool.call', { tool: ['Bash', 'Monitor'] }, async ($, e, next) => {
     if (e.command === undefined) return next(e)
-    const { isDispatch, isPush, pushDir, dispatchDir, dispatchRepo, moreDispatches = [] } = triggersOf(e.command)
-    if (!isDispatch && !isPush) return next(e)
+    const { isDispatch, isPush, pushDir, dispatchDir, dispatchRepo, moreDispatches = [], reruns = [] } = triggersOf(e.command)
+    if (!isDispatch && !isPush && reruns.length === 0) return next(e)
 
     const measured = await read($, snapshot)
     const isOver = measured?.source === 'billing' && measured.percent !== undefined && options.blockAt > 0 && measured.percent >= options.blockAt
@@ -448,24 +472,30 @@ export const register: Register = (on, raw) => {
 
     // The command's own `cd` moves the session: a folder it names is read from where it started
     const startedIn = await $.session.cwd()
+    const startedAt = Date.now()
     const ran = await next(e)
     if (ran.deny !== undefined || ran.isError === true) return ran
 
     // A push or a dispatch in another folder (`git -C ../other push`, `cd ../other && git push`)
     // is of that folder's commit and repo: both are read there
-    const dir = isPush ? pushDir : dispatchDir
+    const [rerun] = isPush || isDispatch ? [] : reruns
+    const dir = isPush ? pushDir : rerun ? rerun.dir : dispatchDir
     const where = await inFolder($, dir)
     const from = dir === undefined ? undefined : startedIn
-    const named = isPush ? undefined : dispatchRepo
+    const named = isPush ? undefined : rerun ? rerun.repo : dispatchRepo
     const warnFrom = options.warnAt[0]
     const isWarned = isPush && measured?.percent !== undefined && warnFrom !== undefined && measured.percent >= warnFrom
     const repo = options.isWatchOn || isWarned ? (named ?? (await repoAt($, where, from))) : undefined
     if (repo && options.isWatchOn && isPush) {
       const sha = await git($, [...where, 'rev-parse', 'HEAD'], from)
-      if (sha) startWatch($, repo, `head_sha=${sha}`, 'git push', options)
+      if (sha) startWatch($, repo, [`runs?head_sha=${sha}&per_page=30`], 'git push', options)
+    } else if (repo && options.isWatchOn && rerun) {
+      const ids = await rerunIds($, repo, reruns.filter(other => other.dir === rerun.dir && other.repo === rerun.repo))
+      // A minute of slack for a clock that is not GitHub's
+      if (ids.length > 0) startWatch($, repo, ids.map(id => `runs/${id}`), 'gh run rerun', options, startedAt - 60_000)
     } else if (repo && options.isWatchOn) {
       const since = new Date(Date.now() - 60_000).toISOString().slice(0, 19)
-      startWatch($, repo, `event=workflow_dispatch&created=%3E%3D${since}`, 'gh workflow run', options)
+      startWatch($, repo, [`runs?event=workflow_dispatch&created=%3E%3D${since}&per_page=30`], 'gh workflow run', options)
     }
 
     if (isWarned && isPaidBy(measured!, repo)) {
