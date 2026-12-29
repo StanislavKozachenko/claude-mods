@@ -319,9 +319,10 @@ function startWatch($: EngineInterface, repo: string, paths: readonly string[], 
   stopWatch?.()
   const startedAt = Date.now()
   let isPolling = false
+  let isStopped = false
 
   const poll = async () => {
-    if (isPolling) return
+    if (isPolling || isStopped) return
     isPolling = true
     try {
       const found: Record<string, unknown>[] = []
@@ -353,14 +354,15 @@ function startWatch($: EngineInterface, repo: string, paths: readonly string[], 
         }
       }
 
+      // A newer watch took over while GitHub answered
+      if (isStopped) return
       await update($, watch, () => ({ trigger, runs, stuck }))
       await showStatus($)
 
       const isDone = runs.length > 0 && runs.length === found.length && runs.every(run => run.status === 'completed')
       const isQuiet = runs.length === 0 && Date.now() - startedAt > 5 * 60_000
       if (isDone || isQuiet || Date.now() - startedAt > 3 * 60 * 60_000) {
-        stopWatch?.()
-        stopWatch = undefined
+        stop()
         if (isDone) {
           const failed = runs.filter(run => run.conclusion !== 'success' && run.conclusion !== 'skipped')
           if (failed.length > 0) $.ui.toast(`ci-budget: ${failed.map(run => run.name).join(', ')} failed after ${trigger}`)
@@ -373,7 +375,12 @@ function startWatch($: EngineInterface, repo: string, paths: readonly string[], 
   }
 
   const timer = $.clock.every(60_000, () => void poll())
-  stopWatch = () => timer.cancel()
+  // Its own: `stopWatch` may be a newer watch's by the time this one is done
+  const stop = () => {
+    isStopped = true
+    timer.cancel()
+  }
+  stopWatch = stop
   $.clock.after(15_000, () => void poll())
 }
 

@@ -288,6 +288,30 @@ test('gh run rerun is followed by the id of its run, or of the run of its job', 
   ])
 })
 
+test('a watch that a newer one replaced neither polls again nor stops the newer one', async ($, on) => {
+  const run = (id: number, status: string, conclusion: string | null) => ({ id, name: 'CI', status, conclusion, html_url: '' })
+  const dispatched = { stdout: { workflow_runs: [run(9, 'in_progress', null)] } }
+  const { asked, statuses, clock } = engine(on, {
+    ...BILLED,
+    'organizations/acme/settings/billing/usage': { stdout: usage(100) },
+    // `git push --tags`: the commit's runs were over before
+    'repos/acme/backend/actions/runs?head_sha=abc123&per_page=30': { stdout: { workflow_runs: [run(8, 'completed', 'success')] } },
+    'repos/acme/backend/actions/runs?': dispatched,
+    'repos/acme/backend/actions/runs/9/jobs': { stdout: { jobs: [] } },
+  })
+  await $.command.run(command('refresh'))
+  await $.tool.call({ tool: 'Bash', command: 'git push --tags' })
+  await clock.advance(10_000)
+  await $.tool.call({ tool: 'Bash', command: 'gh workflow run release.yml' })
+  await clock.advance(20_000)
+  expect(statuses.at(-1)).toBe('CI 1 running')
+
+  dispatched.stdout.workflow_runs = [run(9, 'completed', 'failure')]
+  await clock.advance(60_000)
+  expect(statuses.at(-1)).toBe('CI ✗ 1 failed')
+  expect(asked.filter(path => path.includes('head_sha='))).toEqual([])
+})
+
 test('a dry-run push and a commit message that mentions a push start no watch', async ($, on) => {
   const { asked, statuses, clock } = engine(on, {
     ...BILLED,
