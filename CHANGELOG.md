@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [guard 0.7.1] - 2026-12-29
+
+### Fixed
+
+- check a download a loop reads and prints to a shell (#278)
+- draw the status line again after /clear (#263)
+- check a shell in a group a download or a script is piped into (#262)
+- check the commands the Monitor tool runs (#261)
+
+---
+
 ## [redact 0.5.0] - 2026-12-28
 
 ### Fixed
