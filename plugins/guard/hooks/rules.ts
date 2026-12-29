@@ -290,12 +290,33 @@ const FEEDS = new WeakMap<Segment, readonly Segment[]>()
 /** Commands that print nothing of what is piped to them: `curl … | (read -r v; echo ls) | sh`. */
 const NOT_PASSED_ON = new Set(['echo', 'printf', 'read', 'cd', 'pushd', 'mkdir', 'export', 'set', 'true', ':'])
 
+/**
+ * Whether a command may print what is piped to it. `echo` and `printf` do when
+ * `xargs` hands it to them, or when a word starts with what a `read` among the
+ * sources took: `curl … | while read -r l; do echo "$l"; done | sh`. In
+ * `echo "git clone $l"` the line itself says what runs.
+ */
+function isPassingOn(segment: Segment, sources: ReadonlySet<Segment>): boolean {
+  const [program = '', ...args] = stripPrefixes(segment.words)
+  const name = basename(program)
+  if (!NOT_PASSED_ON.has(name)) return true
+  if (name !== 'echo' && name !== 'printf') return false
+  if (segment.words.some(word => basename(word) === 'xargs')) return true
+  const printed = args.flatMap(arg => /^\$\{?(\w+)/.exec(arg)?.[1] ?? [])
+
+  return printed.length > 0 && [...sources].some(source => {
+    const [reader = '', ...names] = stripPrefixes(source.words)
+
+    return reader === 'read' && printed.some(variable => variable === 'REPLY' || names.includes(variable))
+  })
+}
+
 /** The commands a command's input came through, nearest first: `a | b | c` gives `[b, a]` for `c`. */
 export function pipedFrom(segment: Segment): Segment[] {
   const sources = new Set(FEEDS.get(segment))
   // A set also visits what is added to it on the way
   for (const source of sources) {
-    if (NOT_PASSED_ON.has(basename(stripPrefixes(source.words)[0] ?? ''))) continue
+    if (!isPassingOn(source, sources)) continue
     for (const further of FEEDS.get(source) ?? []) sources.add(further)
   }
 
