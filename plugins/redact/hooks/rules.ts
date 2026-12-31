@@ -90,7 +90,7 @@ export const FORMAT_RULES: Rule[] = [
   { kind: 'aws-access-key', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   { kind: 'aws-secret-key', pattern: /(?<pre>aws_secret_access_key["']?\s*[=:]\s*["']?)(?<secret>[A-Za-z0-9/+=]{40})/gi },
   { kind: 'github-token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g },
-  { kind: 'gitlab-token', pattern: /\bglpat-[A-Za-z0-9_-]{20,}/g },
+  { kind: 'gitlab-token', pattern: /\bgl(?:pat|dt|rt|rtr|cbt|ptt|ft|imt|agent|oas|soat)-[A-Za-z0-9_-]{20,}/g },
   { kind: 'anthropic-key', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
   { kind: 'openai-key', pattern: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
   { kind: 'slack-token', pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}/g },
@@ -123,6 +123,21 @@ export const FORMAT_RULES: Rule[] = [
   { kind: 'azure-storage-key', pattern: /(?<pre>\bAccountKey=)(?<secret>[A-Za-z0-9+/]{86}==)/g },
   // A SAS URL's signature: `…?sv=2022-11-02&ss=b&…&sig=abc%2Fdef%3D`
   { kind: 'azure-sas', pattern: /(?<pre>[?&]sig=)(?<secret>[A-Za-z0-9%+/=]{40,})/g },
+  { kind: 'shopify-token', pattern: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}\b/g },
+  { kind: 'vault-token', pattern: /\bhv[sbr]\.[A-Za-z0-9_-]{24,}/g },
+  { kind: 'atlassian-token', pattern: /\bATATT3[A-Za-z0-9_=-]{60,}/g },
+  { kind: 'databricks-token', pattern: /\bdapi[a-f0-9]{32}(?:-\d)?\b/g },
+  { kind: 'docker-token', pattern: /\bdckr_(?:pat|oat)_[A-Za-z0-9_-]{27,}/g },
+  { kind: 'grafana-token', pattern: /\bglsa_[A-Za-z0-9]{32}_[a-f0-9]{8}\b/g },
+  { kind: 'groq-key', pattern: /\bgsk_[A-Za-z0-9]{50,}\b/g },
+  { kind: 'xai-key', pattern: /\bxai-[A-Za-z0-9]{70,}\b/g },
+  { kind: 'linear-key', pattern: /\blin_(?:api|oauth)_[A-Za-z0-9]{40,}\b/g },
+  { kind: 'notion-token', pattern: /\bntn_[A-Za-z0-9]{40,}\b/g },
+  { kind: 'supabase-key', pattern: /\bsbp_[a-f0-9]{40}\b/g },
+  { kind: 'stripe-webhook-secret', pattern: /\bwhsec_[A-Za-z0-9+/=]{32,}/g },
+  { kind: 'age-key', pattern: /\bAGE-SECRET-KEY-1[0-9A-Z]{58}\b/g },
+  // Who has the URL can post to the channel, as with Slack's
+  { kind: 'discord-webhook', pattern: /(?<pre>\bdiscord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d{17,20}\/)(?<secret>[A-Za-z0-9_-]{60,})/g },
   { kind: 'telegram-bot-token', pattern: /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g },
 ]
 
