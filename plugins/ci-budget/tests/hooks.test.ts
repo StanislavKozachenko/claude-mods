@@ -312,6 +312,25 @@ test('a watch that a newer one replaced neither polls again nor stops the newer 
   expect(asked.filter(path => path.includes('head_sha='))).toEqual([])
 })
 
+test('a watch gives up when GitHub keeps refusing to list the runs', async ($, on) => {
+  const { asked, clock } = engine(on, {
+    ...BILLED,
+    'organizations/acme/settings/billing/usage': { stdout: usage(100) },
+    'repos/acme/backend/actions/runs?': { exitCode: 1, stderr: 'gh: Not Found (HTTP 404)' },
+  })
+  await $.command.run(command('refresh'))
+  await $.tool.call({ tool: 'Bash', command: 'git push' })
+  const polls = async (minutes: number) => {
+    asked.length = 0
+    for (let i = 0; i < minutes; i++) await clock.advance(60_000)
+    return asked.filter(path => path.includes('/actions/runs?')).length
+  }
+
+  expect(await polls(4)).toBeGreaterThan(2)
+  await polls(4)
+  expect(await polls(5)).toBe(0)
+})
+
 test('a dry-run push and a commit message that mentions a push start no watch', async ($, on) => {
   const { asked, statuses, clock } = engine(on, {
     ...BILLED,
