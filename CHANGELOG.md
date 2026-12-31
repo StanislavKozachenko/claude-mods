@@ -8,6 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [redact 0.7.0] - 2026-12-31
+
+### Added
+
+- hide the tokens of more services (#286)
+
+### Fixed
+
+- hide secrets inside a line and in more spellings (#288)
+- leave words code has under a secret-looking name (#284)
+
+---
+
 ## [ci-budget 0.3.0] - 2026-12-29
 
 ### Added
