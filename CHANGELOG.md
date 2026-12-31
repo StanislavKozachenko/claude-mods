@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [ci-budget 0.3.1] - 2026-12-31
+
+### Fixed
+
+- stop watching runs GitHub does not list (#280)
+
+---
+
 ## [redact 0.7.0] - 2026-12-31
 
 ### Added
