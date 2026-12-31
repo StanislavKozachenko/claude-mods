@@ -220,6 +220,21 @@ describe('secret-named values', () => {
     }
   })
 
+  test('words code and workflows have under such a name stay', async () => {
+    for (const text of [
+      "fetch(url, { credentials: 'include' })",
+      'credentials: "same-origin",',
+      '    secrets: inherit',
+      "password: 'required'",
+      '| password: optional',
+      'PASSWORD_LOGIN=disabled',
+    ]) {
+      expect(clean(text)).toBe(text)
+    }
+    expect(clean("password: 'include-9f3a'")).toBe("password: '[redacted:secret-value]'")
+    expect(clean('password: requiredhunter2')).toBe('password: [redacted:secret-value]')
+  })
+
   test('.env lines as Read, cat -n, Grep and grep -rn show them', async () => {
     const cases: [string, string][] = [
       ['     2→DB_PASSWORD=hunter2hunter2', '     2→DB_PASSWORD=[redacted:secret-value]'],
