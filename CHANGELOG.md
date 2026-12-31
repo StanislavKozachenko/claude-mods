@@ -8,6 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [guard 0.8.0] - 2026-12-31
+
+### Added
+
+- block find that deletes a home or a project, or prints a secret file (#292)
+- block a download piped to python, node, perl, ruby or php (#290)
+
+### Fixed
+
+- do not take a pattern or an excluded file for a file that is read (#282)
+
+---
+
 ## [ci-budget 0.3.1] - 2026-12-31
 
 ### Fixed
