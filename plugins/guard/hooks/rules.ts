@@ -1,5 +1,6 @@
 // The guard's rules as pure functions: no `$`, so tests call them directly.
 
+import { isInterpreter, programWord } from './interpreters'
 import { expandBraces, globPieces, isAimedAt } from './patterns'
 
 export type Verdict = {
@@ -937,9 +938,10 @@ function pipedDownload(segment: Segment): Segment | undefined {
   return undefined
 }
 
-/** Whether a shell, `source` or `.` runs what a pipe feeds it: one given a file runs that, and the pipe is its input: `… | sh build.sh`. */
+/** Whether a shell, an interpreter, `source` or `.` runs what a pipe feeds it: one given a file runs that, and the pipe is its input: `… | sh build.sh`. */
 function isPipeRun(name: string, words: readonly string[]): boolean {
-  const script = scriptWord(name, words)
+  const script = isInterpreter(name) ? programWord(name, words) : scriptWord(name, words)
+  if (script === undefined) return false
 
   return script < 0 ? name !== 'source' && name !== '.' : STDIN.test(words[script]!)
 }
@@ -1063,11 +1065,13 @@ function printedScript(segment: Segment, words: readonly string[]): string | und
  * `sh < <(curl …)`, `source <(curl …)`), or as the script itself
  * (`bash -c "$(curl …)"`, `eval "$(curl …)"`). A shell given a script of its
  * own (`sh -c '…'`, `bash build.sh <(curl …)`, `curl … | bash build.sh`) does
- * not run what it reads.
+ * not run what it reads. An interpreter without a program of its own is one more
+ * shell: `curl … | python3 -`, but not `curl … | python3 -m json.tool`.
  */
 function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefined {
   const name = basename(words[0] ?? '')
-  if (!SHELLS.has(name) && !['fish', 'eval', 'source', '.'].includes(name)) return undefined
+  const program = programWord(name, words)
+  if (!SHELLS.has(name) && !['fish', 'eval', 'source', '.'].includes(name) && program === undefined) return undefined
 
   const run = (download: Segment, subject: string): Verdict => ({
     rule: 'pipe-to-shell',
@@ -1076,12 +1080,12 @@ function checkPipeToShell(segment: Segment, words: string[]): Verdict | undefine
     hint: 'Download the script to a file, show it to the user, and run it only after they agree.',
   })
 
-  const output = outputWord(name, words)
+  const output = program === undefined ? outputWord(name, words) : -1
   const handed = output < 0 ? undefined : outputAt(segment, output + segment.words.length - words.length).find(isDownload)
   if (handed) return run(handed, words.join(' ').replace('$(…)', `$(${handed.words.join(' ')})`))
   if (name === 'eval' || innerScript(words) !== undefined) return undefined
 
-  const script = scriptWord(name, words)
+  const script = program ?? scriptWord(name, words)
   const read = script < 0 ? [] : substitutedAt(segment, script + segment.words.length - words.length)
   const substituted = words[script]?.startsWith('<(…)') ? read.find(isDownload) : undefined
   if (substituted) return run(substituted, `${words[0]} <(${substituted.words.join(' ')})`)
@@ -1367,7 +1371,7 @@ export function describePolicy(policy: Policy): string[] {
   const lines: string[] = []
   if (policy.destructive) {
     lines.push(
-      `destructive commands: rm -rf (${policy.rmMode === 'any' ? 'any target' : 'dangerous targets'}), git push --force, --delete and --mirror, git reset --hard, git clean -f, chmod -R 777, mkfs/dd to devices, curl|sh`,
+      `destructive commands: rm -rf (${policy.rmMode === 'any' ? 'any target' : 'dangerous targets'}), git push --force, --delete and --mirror, git reset --hard, git clean -f, chmod -R 777, mkfs/dd to devices, curl|sh, curl|python`,
     )
   }
   if (policy.secrets) lines.push(`secret files: ${SECRET_GLOBS.join(', ')} (except ${SECRET_EXCEPTIONS.join(', ')})`)
