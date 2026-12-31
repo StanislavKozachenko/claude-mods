@@ -1228,7 +1228,10 @@ function scriptIndex(name: string, args: readonly string[]): number {
   const given = Object.hasOwn(SCRIPT_FIRST, name) ? SCRIPT_FIRST[name] : undefined
   if (given === undefined) return -1
 
-  for (let i = 0; i < args.length; i++) {
+  // `yq e .env x.yml`: the subcommand comes before the filter
+  const first = name === 'yq' && /^(?:e|ea|eval|eval-all)$/.test(args[0] ?? '') ? 1 : 0
+
+  for (let i = first; i < args.length; i++) {
     const arg = args[i]!
     if (arg === '--') return i + 1 < args.length ? i + 1 : -1
     if (REDIRECT.test(arg)) i++
@@ -1242,6 +1245,27 @@ function scriptIndex(name: string, args: readonly string[]): number {
   }
 
   return -1
+}
+
+/** Options whose next word is the pattern or the script itself: `grep -rne .env src`, `sed -e s/a/b/`. */
+const TEXT_GIVEN: Record<string, RegExp> = {
+  grep: /^(?:-[A-Za-z]*e|--regexp)$/,
+  sed: /^(?:-[A-Za-z]*e|--expression)$/,
+  awk: /^(?:-e|--source)$/,
+}
+for (const name of ['egrep', 'fgrep', 'rg']) TEXT_GIVEN[name] = TEXT_GIVEN.grep!
+
+/** Whether the word at `index` is text or a file kept out, by the option before it: `grep -e .env`, `--exclude .env`, `zip -x .env '*.pem'`. */
+function isNoFile(name: string, args: readonly string[], index: number): boolean {
+  const before = args[index - 1] ?? ''
+  if (/^--exclude(-dir)?$/.test(before)) return true
+  // In `-fe` and `-m1e` the `e` is the value of the option before it
+  if (Object.hasOwn(TEXT_GIVEN, name) && TEXT_GIVEN[name]!.test(before) && !/^-[A-Za-z]*[fmABCdD][A-Za-z]*e$/.test(before)) return true
+  if (name !== 'zip' || /^(?:-|\d*[<>])/.test(args[index]!) || REDIRECT.test(before)) return false
+  // zip's list goes on to the next option
+  const option = args.slice(0, index).findLast(arg => arg.startsWith('-'))
+
+  return option === '-x' || option === '--exclude'
 }
 
 /** Checks the files redirections name before the program: `< .env cat`, or with none at all: `exec 3<.env`. */
@@ -1267,7 +1291,7 @@ export function checkSecretMentions(words: string[], policy: Policy): Verdict | 
 
   for (let i = 0; i < args.length; i++) {
     // `rsync --exclude '.env*'` names the files to keep them out
-    if (i === destination || i === script || /^--exclude(-dir)?$/.test(args[i - 1] ?? '')) continue
+    if (i === destination || i === script || isNoFile(name, args, i)) continue
     const arg = args[i]!
     const isRedirect = REDIRECT.test(arg)
     const target = isRedirect ? args[i + 1] : arg.replace(/^\d*(>>?|<)&?/, '')
