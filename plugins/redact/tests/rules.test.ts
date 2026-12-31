@@ -149,6 +149,52 @@ describe('a password with @ or # in it', () => {
   })
 })
 
+describe('tokens of more services', () => {
+  // Put together here, so that no scanner takes a line of this file for a key
+  const FAKES: [string, string][] = [
+    ['gitlab-token', `glrt-${'aB3d'.repeat(5)}`],
+    ['gitlab-token', `glcbt-64_${'aB3d'.repeat(5)}`],
+    ['shopify-token', `shpat_${'a1b2c3d4'.repeat(4)}`],
+    ['vault-token', `hvs.${'aB3d'.repeat(24)}`],
+    ['atlassian-token', `ATATT3xFf${'aB3_'.repeat(40)}=1A2B3C4D`],
+    ['databricks-token', `dapi${'a1b2c3d4'.repeat(4)}-2`],
+    ['docker-token', `dckr_pat_${'aB3_'.repeat(7)}`],
+    ['grafana-token', `glsa_${'aB3d'.repeat(8)}_a1b2c3d4`],
+    ['groq-key', `gsk_${'aB3d'.repeat(13)}`],
+    ['xai-key', `xai-${'aB3d'.repeat(20)}`],
+    ['linear-key', `lin_api_${'aB3d'.repeat(10)}`],
+    ['notion-token', `ntn_${'1234'.repeat(3)}${'aB3d'.repeat(9)}`],
+    ['supabase-key', `sbp_${'a1b2c3d4'.repeat(5)}`],
+    ['stripe-webhook-secret', `whsec_${'aB3d'.repeat(8)}`],
+    ['age-key', `AGE-SECRET-KEY-1${'QPZRY9X8'.repeat(7)}QP`],
+  ]
+
+  test('are found in text of any kind', async () => {
+    for (const [kind, token] of FAKES) {
+      const { text, hits } = redactText(`using ${token}, ok`, rules, allow)
+      expect(text).toBe(`using [redacted:${kind}], ok`)
+      expect(hits).toEqual({ [kind]: 1 })
+    }
+    const webhook = 'https://discord.com/api/webhooks/123456789012345678/'
+    expect(redactText(`${webhook}${'aB3_'.repeat(17)}`, rules, allow).text).toBe(`${webhook}[redacted:discord-webhook]`)
+  })
+
+  test('names that only start like one stay', async () => {
+    for (const text of [
+      'glob-parent-directory-of-a-long-path',
+      'shpat_token',
+      'dapi_client_for_databricks_notebooks_v2',
+      'gsk_enterprise_customer_table',
+      'xai-grok-code-fast-latest',
+      'hvs.example',
+      'whsec_...',
+      'https://discord.com/api/webhooks/{webhook.id}/{webhook.token}',
+    ]) {
+      expect(redactText(text, rules, allow).text).toBe(text)
+    }
+  })
+})
+
 describe('secret-named values', () => {
   test('.env, shell, JSON and YAML styles', async () => {
     expect(clean('DB_PASSWORD=hunter2-is-not-real')).toBe('DB_PASSWORD=[redacted:secret-value]')
