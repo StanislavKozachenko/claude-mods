@@ -281,6 +281,99 @@ describe('secret-named values', () => {
     expect(clean('password: requiredhunter2')).toBe('password: [redacted:secret-value]')
   })
 
+  test('a variable inside a line', async () => {
+    const hidden = '[redacted:secret-value]'
+    for (const [before, after] of [
+      ['ENV DB_PASSWORD=', ''],
+      ['ARG NPM_TOKEN="', '"'],
+      ['Environment=DB_PASSWORD=', ''],
+      ['Environment="DB_PASSWORD=', '"'],
+      ['NODE_ENV=production DB_PASSWORD=', ' node app.js'],
+      ['PORT=80; API_KEY=', '; run'],
+      ['(API_KEY=', ')'],
+      ['2026-12-31 07:00:00,123 INFO DB_PASSWORD=', ''],
+      ['[2026-12-31 07:00:00] DB_PASSWORD=', ''],
+      ['Dec 31 07:00:00 host app[12]: DB_PASSWORD=', ''],
+      ['\u001b[36mweb-1  | \u001b[0mDB_PASSWORD=', ''],
+    ]) {
+      expect(clean(`${before}hunter2-is-not-real${after}`)).toBe(`${before}${hidden}${after}`)
+    }
+    for (const text of [
+      'NODE_ENV=production DB_PASSWORD=$PW node app.js',
+      'run: API_KEY=${{ secrets.KEY }} npm test',
+      'if [ "$x" ]; then TOKEN=$(pass show token); fi',
+      'if (TOKEN==expected) return',
+      'ENV DB_PASSWORD_FILE=/run/secrets/db',
+      'llama --ctx 1 MAX_TOKENS=100000',
+      'the form sends password=whatever you typed',
+      '<Field PASSWORD={password} />',
+      'docs: set API_KEY=your_key first',
+    ]) {
+      expect(clean(text)).toBe(text)
+    }
+  })
+
+  test('an environment as Kubernetes and ECS list it', async () => {
+    const hidden = '[redacted:secret-value]'
+    for (const [before, after] of [
+      ['- name: DB_PASSWORD\n  value: ', ''],
+      ['- name: DB_PASSWORD\r\n  value: "', '"\r\n'],
+      ['    12\t- name: DB_PASSWORD\n    13\t  value: ', '\n    14\t- name: PORT'],
+      ['app.yml:12:- name: DB_PASSWORD\napp.yml:13:  value: ', ''],
+      ['{"name":"DB_PASSWORD","value":"', '"}'],
+      ['"name": "API_KEY",\n      "value": "', '"\n'],
+      ['"Key": "API_KEY", "Value": "', '"'],
+    ]) {
+      expect(clean(`${before}hunter2-is-not-real${after}`)).toBe(`${before}${hidden}${after}`)
+    }
+    for (const text of [
+      '- name: DB_PASSWORD\n  valueFrom:\n    secretKeyRef:',
+      '- name: DB_PASSWORD\n  value: $(VAULT_PASSWORD)',
+      '- name: DB_PASSWORD\n  value: "{{ .Values.password }}"',
+      '- name: DB_PASSWORD_FILE\n  value: /run/secrets/db',
+      '- name: LOG_LEVEL\n  value: information',
+      "{ name: 'password', value: values.password }",
+      "{ name: 'API_KEY', value: apiKey }",
+    ]) {
+      expect(clean(text)).toBe(text)
+    }
+  })
+
+  test('a long run of spaces after a name is read once', async () => {
+    const text = `- name: DB_PASSWORD${' '.repeat(60_000)}`
+    const start = performance.now()
+    expect(redactText(text, rules, allow).text === text).toBe(true)
+    expect(performance.now() - start).toBeLessThan(1_000)
+  })
+
+  test('a typed, a Go, a PHP and a header spelling', async () => {
+    const hidden = '[redacted:secret-value]'
+    for (const [before, after] of [
+      ["const apiKey: string = '", "'"],
+      ['val password: String = "', '"'],
+      ['password := "', '"'],
+      ["'password' => '", "',"],
+      ["define('DB_PASSWORD', '", "');"],
+      [`curl -H "X-API-Key: `, '" https://example.com'],
+      ["curl --header 'Private-Token: ", "' https://example.com"],
+    ]) {
+      expect(clean(`${before}hunter2-is-not-real${after}`)).toBe(`${before}${hidden}${after}`)
+    }
+    expect(clean("define( 'AUTH_KEY', 'a1 b2;c3 d4 e5' );")).toBe(`define( 'AUTH_KEY', '${hidden}' );`)
+    for (const text of [
+      "'password' => 'required|string|min:8',",
+      "'password' => 'hashed',",
+      "'password' => env('DB_PASSWORD'),",
+      "define('DB_PASSWORD', getenv('DB_PASSWORD'));",
+      'password === "" ? 1 : 2',
+      'curl -H "X-API-Key: $API_KEY" https://example.com',
+      'curl -H "X-API-Key: <your-key>" https://example.com',
+      "expect(token).toBe('abcdef123456')",
+    ]) {
+      expect(clean(text)).toBe(text)
+    }
+  })
+
   test('.env lines as Read, cat -n, Grep and grep -rn show them', async () => {
     const cases: [string, string][] = [
       ['     2→DB_PASSWORD=hunter2hunter2', '     2→DB_PASSWORD=[redacted:secret-value]'],
