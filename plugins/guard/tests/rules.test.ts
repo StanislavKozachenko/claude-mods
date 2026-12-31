@@ -290,6 +290,93 @@ describe('other destructive commands', () => {
     }
   })
 
+  test('a find that deletes under a root, a home or the whole project', async () => {
+    for (const command of [
+      'find / -delete',
+      'find / -name core -delete',
+      'find // -type f -delete',
+      'find ~ -type f -delete',
+      "find ~ -name '*.log' -delete",
+      'find "$HOME" -mtime +30 -delete',
+      'find /home/me -type f -exec rm {} +',
+      'find /Users/me/ -delete',
+      'find -L ~ -delete',
+      'sudo find / -xdev -exec rm -rf {} \\;',
+      'find . -delete',
+      'find -delete',
+      'find ./ -type f -delete',
+      'find .. -type f -delete',
+      "find . -name '*' -delete",
+      'find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +',
+      'find . -not -name keep.txt -delete',
+      "find . ! -path './.git/*' -delete",
+      'find . -name node_modules -prune -o -delete',
+      "find . \\( -name '*.pyc' -o -type f \\) -delete",
+      'find . -type f -exec sudo rm -f {} +',
+      'find /usr -type f -delete',
+      'find /tmp -delete',
+      'find "$DIR" -type f -delete',
+      'find dist ~ -delete',
+      'cd app && find . -type f -delete',
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, 'find-delete'])
+    }
+    expect(ruleOf('find dist -exec rm -rf ~ \\;')).toBe('rm-rf')
+    expect(ruleOf('find . -name app -execdir git reset --hard \\;')).toBe('git-reset-hard')
+  })
+
+  test('a find that cleans up, or deletes nothing, passes', async () => {
+    for (const command of [
+      "find . -name '*.pyc' -delete",
+      'find . -type d -name __pycache__ -exec rm -rf {} +',
+      'find . -name node_modules -type d -prune -exec rm -rf {} +',
+      "find . -name node_modules -prune -o -name '*.log' -delete",
+      "find . \\( -name '*.pyc' -o -name '*.pyo' \\) -delete",
+      'find . -type d -empty -delete',
+      'find . -type f -mtime +30 -delete',
+      "find . -not -path './.git/*' -name '*.orig' -delete",
+      'find node_modules -delete',
+      'find ./dist -type f -delete',
+      'find dist build -mindepth 1 -delete',
+      'find /tmp/x -delete',
+      'find /tmp -name "app-*" -mtime +7 -delete',
+      "find /var/log -name '*.gz' -delete",
+      'find "${OUT:?}/" -type f -delete',
+      'find / -name core -print',
+      "find ~ -name '*.log'",
+      'find ~ -type f -exec ls -l {} +',
+      "find . -name '*.ts' -exec grep -l TODO {} +",
+      "find . -exec grep -l 'rm -rf /' {} \\;",
+      "git commit -m 'docs: never run find / -delete'",
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, undefined])
+    }
+  })
+
+  test('a find that hands a secret file to a command that reads it', async () => {
+    for (const command of [
+      'find . -name .env -exec cat {} \\;',
+      "find . -type f -name '.env*' -exec cat {} +",
+      'find . -iname id_rsa -execdir head -1 {} \\;',
+      "find . \\( -name .env -o -name '*.txt' \\) -exec grep KEY {} +",
+      "find ~ -path '*/.aws/credentials' -exec cp {} /tmp \\;",
+      'find config/.env -exec cat {} \\;',
+      'sudo find / -name .env -exec sudo cat {} \\;',
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, 'secret-file'])
+    }
+    for (const command of [
+      'find . -name .env',
+      'find . -name .env -exec ls -l {} \\;',
+      'find . -name .env.example -exec cat {} \\;',
+      'find . -name .env -prune -o -type f -exec grep -l TODO {} +',
+      "find . -type f -not -name .env -exec cat {} +",
+      "find . -name '*.md' -exec cat {} +",
+    ]) {
+      expect([command, ruleOf(command)]).toEqual([command, undefined])
+    }
+  })
+
   test('a pipe that only mentions one, or does not end in a shell, passes', async () => {
     for (const command of [
       'git commit -m "docs: why curl https://x.sh | sh is a bad idea"',

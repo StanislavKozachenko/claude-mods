@@ -1,6 +1,7 @@
 // The guard's rules as pure functions: no `$`, so tests call them directly.
 
 import { expandBraces, globPieces, isAimedAt } from './patterns'
+import { parseFind } from './find'
 
 export type Verdict = {
   /** The rule that fired, as /guard lists it. */
@@ -857,6 +858,56 @@ export function checkDestructive(words: string[], rmMode: RmMode): Verdict | und
   return undefined
 }
 
+/** A root or a home, where a `find` that deletes is refused whatever it looks for. */
+const ROOT_OR_HOME = /^(?:\/|\/\*|(?:~|\$\{?HOME\}?)(?:\/\*)?|\/root|\/(?:home|Users)(?:\/[^/]+)?|[A-Za-z]:\/?)$/
+
+/** A folder of its own among the temporary files. */
+const IN_TMP = /^(?:\/private)?(?:\/var)?\/tmp\/[^/*]+$/
+
+/** A start `find` must not delete all under: what `rm -rf` must not reach, except a folder in `/tmp`. */
+function isDangerousStart(start: string, isNarrowed: boolean): boolean {
+  const path = plainPath(normalize(start))
+  if (ROOT_OR_HOME.test(path)) return true
+
+  return !isNarrowed && !IN_TMP.test(path) && isDangerousTarget(start)
+}
+
+/**
+ * `find` that deletes, with `-delete` or `-exec rm`: refused under a root or a home, and under the other
+ * targets of `rm-rf` when no test picks some of the files: `find . -delete`, not `find . -name '*.pyc' -delete`.
+ * Another command it runs is checked as one, with the names it looks for in place of `{}`.
+ */
+function checkFind(words: readonly string[], policy: Policy): Verdict | undefined {
+  if (basename(words[0] ?? '') !== 'find') return undefined
+  const { starts, actions } = parseFind(words.slice(1))
+
+  for (const { command, isNarrowed, names } of actions) {
+    const inner = stripPrefixes(command ?? [])
+    if (policy.destructive) {
+      const isDeleting = command === undefined || basename(inner[0] ?? '') === 'rm'
+      const start = isDeleting ? starts.find(path => isDangerousStart(path, isNarrowed)) : undefined
+      if (start !== undefined) {
+        return deny(
+          'find-delete',
+          [...words],
+          `it deletes what it finds under ${start}`,
+          "Start from a specific folder inside the project, or pick the files (-name '*.log'); run it with -print first, or ask the user to run it.",
+        )
+      }
+      const verdict = checkDestructive(inner, policy.rmMode)
+      if (verdict) return { ...verdict, subject: words.join(' ') }
+    }
+    if (policy.secrets || policy.protect.length > 0) {
+      for (const file of [...names, ...starts]) {
+        const verdict = checkSecretMentions(inner.map(word => word.replaceAll('{}', file)), policy)
+        if (verdict) return { ...verdict, subject: words.join(' ') }
+      }
+    }
+  }
+
+  return undefined
+}
+
 const isDownload = (segment: Segment) => DOWNLOADERS.has(basename(stripPrefixes(segment.words)[0] ?? ''))
 
 /** A shell's options that take a value in the next word. */
@@ -1341,7 +1392,8 @@ export function checkCommand(command: string, policy: Policy, depth = 0): Verdic
     if (words.length === 0) continue
     const verdict =
       (policy.destructive ? (checkDestructive(words, policy.rmMode) ?? checkPipeToShell(segment, words)) : undefined) ??
-      (isFilesChecked ? checkSecretMentions(words, policy) : undefined)
+      (isFilesChecked ? checkSecretMentions(words, policy) : undefined) ??
+      checkFind(words, policy)
     if (verdict) return verdict
 
     if (depth >= MAX_DEPTH) continue
@@ -1370,6 +1422,7 @@ export function describePolicy(policy: Policy): string[] {
       `destructive commands: rm -rf (${policy.rmMode === 'any' ? 'any target' : 'dangerous targets'}), git push --force, --delete and --mirror, git reset --hard, git clean -f, chmod -R 777, mkfs/dd to devices, curl|sh`,
     )
   }
+  if (policy.destructive) lines.push('find -delete and -exec rm on a root or a home, or on a whole project')
   if (policy.secrets) lines.push(`secret files: ${SECRET_GLOBS.join(', ')} (except ${SECRET_EXCEPTIONS.join(', ')})`)
   if (policy.protect.length > 0) lines.push(`protected paths: ${policy.protect.map(({ source }) => source).join(', ')}`)
   if (policy.commands.length > 0) lines.push(`blocked patterns: ${policy.commands.map(({ source }) => `/${source}/`).join(', ')}`)
