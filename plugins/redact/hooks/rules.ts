@@ -132,6 +132,15 @@ const TEMPLATED = String.raw`(?:\$[{(]|\{[^{}\s]*\}|<[^<>\s]*>|%[sd(]|\{\{)`
 /** What a diff puts before an added line, and `curl -v` before a header; the `-` of a removed one ends a line prefix. */
 const LINE_MARK = '[+<>]?'
 
+/** What stands between a name and its quoted value: `:`, `=`, `:=`, `=>`, and a type before the `=`. */
+const ASSIGNS = String.raw`(?:=>|:=|:[ \t]*[A-Za-z_][\w.]*\??[ \t]*=|[:=])`
+
+/** What starts a variable's name inside a line: a space, a separator, `Environment=`, or the end of a colour code. */
+const INLINE_START = String.raw`(?<=[\s;|(=]|\x1b\[[\d;]*m)`
+
+/** A line break between the two halves of a pair, and what a tool puts before the next line. */
+const PAIR_GAP = String.raw`[ \t]*(?:,[ \t]*)?(?:\r?\n(?:[ \t]*\d+(?:\t|→|:)|[^\s:]*(?::(?:\d+:)?|-\d+-))?[ \t]*)?`
+
 /**
  * Values under a secret-looking name: catch what has no known format. The
  * groups `name` (the name) and `eq` (the `=` with its spacing) let
@@ -153,11 +162,12 @@ export const GENERIC_RULES: Rule[] = [
   },
   // The whole of a quoted string, as `docker inspect` lists the environment: "DB_PASSWORD=..."
   { kind: 'secret-value', pattern: new RegExp(String.raw`(?<pre>["'](?<name>${SECRET_NAME})=)(?<secret>[^\s"'\\]+)(?<post>["'])`, 'gi') },
-  // JSON, YAML, code: "apiKey": "...", password: '...', token = "...", and
+  // JSON, YAML, code: "apiKey": "...", password: '...', token = "...", with a type
+  // `apiKey: string = '...'`, Go's `token := "..."`, PHP's 'password' => '...', and
   // JSON in a JSON string, its quotes escaped: \"apiKey\": \"...\". The
   // name starts where its run of name characters does: a start further in
   // matches nothing more, and trying each made a long run quadratic.
-  { kind: 'secret-value', pattern: new RegExp(String.raw`(?<pre>["']?(?<![A-Za-z0-9_.-])(?<name>${SECRET_KEY})(?:\\*["'])?[ \t]*[:=][ \t]*\\*["'])(?<secret>(?:[^"'\s\\]|\\+(?!["'\\]))+)(?<post>\\*["'])`, 'gi') },
+  { kind: 'secret-value', pattern: new RegExp(String.raw`(?<pre>["']?(?<![A-Za-z0-9_.-])(?<name>${SECRET_KEY})(?:\\*["'])?[ \t]*${ASSIGNS}[ \t]*\\*["'])(?<secret>(?:[^"'\s\\]|\\+(?!["'\\]))+)(?<post>\\*["'])`, 'gi') },
   // A query parameter or a form field: `?access_token=…`, `&client_secret=…`,
   // `&X-Amz-Signature=…`. Page tokens are positions in a list, needed to read on
   {
@@ -175,6 +185,34 @@ export const GENERIC_RULES: Rule[] = [
       String.raw`(?<pre>(?<![\w-])--(?:[a-z0-9]+-)*(?:password|passwd|passphrase)(?:=["']?|[ \t]+["']|[ \t]+(?![A-Za-z_]+(?![^\s"'\`,;.:)\]])|-)))(?!${TEMPLATED})(?<secret>(?<=["'])[^"'\r\n]+(?=["'])|[^\s"'\`]+)`,
       'gi',
     ),
+  },
+  // A variable inside a line: `ENV DB_PASSWORD=…` of a Dockerfile, `Environment=DB_PASSWORD=…` of a
+  // systemd unit, `NODE_ENV=production DB_PASSWORD=… node app.js`, a log line after its time and level.
+  // In capitals only: `password=` in prose and markup is no variable
+  {
+    kind: 'secret-value',
+    pattern: new RegExp(
+      String.raw`(?<pre>${INLINE_START}(?<name>(?=[A-Z0-9_]*${NAME_WORD})[A-Z][A-Z0-9_]*)=["']?)(?!=|${TEMPLATED})(?<secret>[^\s"'\`]*[^\s"'\`;)])`,
+      'g',
+    ),
+  },
+  // An environment as Kubernetes and ECS list it: `- name: DB_PASSWORD`, then `value: …`
+  {
+    kind: 'secret-value',
+    pattern: new RegExp(
+      String.raw`(?<pre>\b(?:[Nn]ame|[Kk]ey)["']?[ \t]*:[ \t]*["']?(?<name>(?=[A-Z0-9_]*${NAME_WORD})[A-Z][A-Z0-9_]*)["']?${PAIR_GAP}["']?[Vv]alue["']?[ \t]*:[ \t]*)(?!["']?${TEMPLATED})(?<open>["']?)(?<secret>(?<=["'])[^"'\r\n]+(?=["'])|(?<!["'])[^\s"'|>&*!{\[]\S*(?=[ \t]*\r?$))`,
+      'gm',
+    ),
+  },
+  // wp-config.php: `define('DB_PASSWORD', '…')`; WordPress's keys hold spaces
+  {
+    kind: 'secret-value',
+    pattern: new RegExp(String.raw`(?<pre>\bdefine\([ \t]*["'](?<name>${SECRET_NAME})["'][ \t]*,[ \t]*["'])(?!${TEMPLATED})(?<secret>[^"'\r\n]+)(?<post>["'])`, 'gi'),
+  },
+  // A header a command line sends: `curl -H 'X-API-Key: …'`
+  {
+    kind: 'secret-value',
+    pattern: new RegExp(String.raw`(?<pre>(?<![\w-])(?:-H|--header)(?:=|[ \t]*)["'](?<name>${SECRET_KEY}):[ \t]*)(?!${TEMPLATED})(?<secret>[^\s"']+)(?<post>["'])`, 'gi'),
   },
   // An environment variable a command line sets: `docker run -e DB_PASSWORD=…`, `--build-arg NPM_TOKEN=…`
   {
@@ -260,6 +298,9 @@ export function isNotSecretValue(name: string, secret: string, eq?: string, isPl
 const NOT_SECRET =
   /^(?:changeme|change_me|change-me|secret|password|token|your[_-].*|xxx+|\*+|\.{3,}|<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|\{\{.*\}\}|%.*%|example.*|placeholder|dummy|test|include|same-origin|inherit|required|optional|enabled|disabled|none|null|nil|undefined|true|false|yes|no|on|off|\d+(?:\.\d+)?|[\^~>=<v]*\d+(?:\.\d+){1,3}(?:[-+][\w.]+)?|process\.env\..*|os\.environ.*|\[redacted:.*)$/i
 
+/** A validation rule or a cast of Laravel: `'password' => 'required|min:8'`, `'password' => 'hashed'`. */
+const LARAVEL = /^(?:hashed|encrypted|(?:bail|required|nullable|sometimes|string|confirmed|current_password)(?:[|:].*)?)$/
+
 const MIN_GENERIC_LENGTH = 6
 
 /** A CSS class that starts as a key does: words and short numbers alone, `sk-loading-spinner-container-size-2`. */
@@ -275,7 +316,7 @@ const isHarmlessCookie = (secret: string) =>
   })
 
 export function isPlaceholder(value: string): boolean {
-  return NOT_SECRET.test(value) || /^(.)\1*$/.test(value)
+  return NOT_SECRET.test(value) || LARAVEL.test(value) || /^(.)\1*$/.test(value)
 }
 
 export const placeholder = (kind: string) => `[redacted:${kind}]`
@@ -322,7 +363,7 @@ export function redactText(text: string, rules: Rule[], allow: ReadonlySet<strin
       if (kind === 'cookie' && isHarmlessCookie(secret)) return match
 
       hits[kind] = (hits[kind] ?? 0) + 1
-      return hasGroups ? `${groups.pre ?? ''}${placeholder(kind)}${groups.post ?? ''}` : placeholder(kind)
+      return hasGroups ? `${groups.pre ?? ''}${groups.open ?? ''}${placeholder(kind)}${groups.post ?? ''}` : placeholder(kind)
     })
   }
 
