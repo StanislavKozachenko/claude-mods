@@ -29,6 +29,10 @@ const PERSON = new Set(['composer', 'bridge', 'sdk'])
 const MAX_NEW_RUNS = 40
 const MAX_RUN_PAGES = 3
 
+/** How long a watch waits for its first run, and how long it follows runs at most. */
+const QUIET_MS = 5 * 60_000
+const MAX_WATCH_MS = 3 * 60 * 60_000
+
 type Options = {
   warnAt: number[]
   blockAt: number
@@ -317,18 +321,27 @@ async function rerunIds($: EngineInterface, repo: string, reruns: readonly Rerun
  */
 function startWatch($: EngineInterface, repo: string, paths: readonly string[], trigger: string, options: Options, since = 0) {
   stopWatch?.()
-  const startedAt = Date.now()
+  /** When the first poll was. */
+  let startedAt: number | undefined
   let isPolling = false
   let isStopped = false
+  let isSeen = false
 
   const poll = async () => {
     if (isPolling || isStopped) return
     isPolling = true
     try {
+      const now = await $.clock.now()
+      startedAt ??= now
+      const watchedMs = now - startedAt
       const found: Record<string, unknown>[] = []
       for (const path of paths) {
         const answer = await gh($, `repos/${repo}/actions/${path}`)
-        if (!answer.ok) return
+        if (!answer.ok) {
+          // A refusal may pass (no network, a rate limit), but not every minute for the whole session
+          if (watchedMs > (isSeen ? MAX_WATCH_MS : QUIET_MS)) stop()
+          return
+        }
         const { workflow_runs: listed } = answer.data as { workflow_runs?: Record<string, unknown>[] }
         found.push(...(listed ?? (path.startsWith('runs?') ? [] : [answer.data as Record<string, unknown>])))
       }
@@ -339,6 +352,7 @@ function startWatch($: EngineInterface, repo: string, paths: readonly string[], 
         conclusion: run.conclusion === null || run.conclusion === undefined ? null : String(run.conclusion),
         url: String(run.html_url ?? ''),
       }))
+      isSeen ||= runs.length > 0
       const previous = await read($, watch)
       const stuck = previous?.stuck ?? []
 
@@ -360,8 +374,8 @@ function startWatch($: EngineInterface, repo: string, paths: readonly string[], 
       await showStatus($)
 
       const isDone = runs.length > 0 && runs.length === found.length && runs.every(run => run.status === 'completed')
-      const isQuiet = runs.length === 0 && Date.now() - startedAt > 5 * 60_000
-      if (isDone || isQuiet || Date.now() - startedAt > 3 * 60 * 60_000) {
+      const isQuiet = runs.length === 0 && watchedMs > QUIET_MS
+      if (isDone || isQuiet || watchedMs > MAX_WATCH_MS) {
         stop()
         if (isDone) {
           const failed = runs.filter(run => run.conclusion !== 'success' && run.conclusion !== 'skipped')
