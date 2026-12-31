@@ -253,9 +253,12 @@ export function isNotSecretValue(name: string, secret: string, eq?: string, isPl
   return eq !== undefined && eq.trim() !== eq && REFERENCE.test(secret)
 }
 
-/** Values that are not secrets even under a secret-looking name. */
+/**
+ * Values that are not secrets even under a secret-looking name: placeholders, and words code and
+ * workflows have there, as `fetch(url, { credentials: 'include' })` and `secrets: inherit`.
+ */
 const NOT_SECRET =
-  /^(?:changeme|change_me|change-me|secret|password|token|your[_-].*|xxx+|\*+|\.{3,}|<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|\{\{.*\}\}|%.*%|example.*|placeholder|dummy|test|none|null|nil|undefined|true|false|yes|no|on|off|\d+(?:\.\d+)?|[\^~>=<v]*\d+(?:\.\d+){1,3}(?:[-+][\w.]+)?|process\.env\..*|os\.environ.*|\[redacted:.*)$/i
+  /^(?:changeme|change_me|change-me|secret|password|token|your[_-].*|xxx+|\*+|\.{3,}|<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|\{\{.*\}\}|%.*%|example.*|placeholder|dummy|test|include|same-origin|inherit|required|optional|enabled|disabled|none|null|nil|undefined|true|false|yes|no|on|off|\d+(?:\.\d+)?|[\^~>=<v]*\d+(?:\.\d+){1,3}(?:[-+][\w.]+)?|process\.env\..*|os\.environ.*|\[redacted:.*)$/i
 
 const MIN_GENERIC_LENGTH = 6
 
